@@ -1,5 +1,25 @@
 # Changelog
 
+## v22 - Human-friendly traffic and location setup
+
+- Replaced the technical score and strategy banner with live product-traffic guidance.
+- High-traffic products now show a direct near-the-gate recommendation based on the last 30 days of Box Out activity.
+- Removed the detailed ABC, distance, and capacity tables from the analytics page.
+- Replaced visible ABC classes with plain High, Medium, Low, or Not enough Box Out data labels.
+- Added an Edit button for every storage location, with clear capacity and gate-distance wording.
+- Friendly location names are now used throughout analytics instead of duplicate generated addresses.
+- Fresh Firebase setups and resets no longer create fake A/B/C sample storage locations.
+- Existing old sample locations remain safely editable so stock is never silently deleted.
+
+## v21 - Clear action-first analytics
+
+- Removed the location-capacity map from the main analytics page.
+- Removed the low-activity stock consolidation recommendation.
+- Added a simple color key: green is good, yellow needs review, and red needs action.
+- Analytics KPI cards now change their full visual state; a 0% placement result is clearly red.
+- Reworded placement, stock, and priority messages as direct warehouse actions.
+- Kept detailed location and product tables collapsed as optional review information.
+
 ## v20 - Complete bilingual UI and location inventory
 
 - Completed Arabic/English translation for live analytics and recommendations.

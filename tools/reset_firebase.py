@@ -21,7 +21,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from wms.constants import DEFAULT_CONFIG, DEFAULT_LOCATIONS
+from wms.constants import DEFAULT_CONFIG, SYSTEM_LOCATIONS
 from wms.engine import utc_now_iso
 from wms.repository import FirestoreWarehouseRepository, create_repository_from_environment
 
@@ -79,7 +79,7 @@ def _create_clean_warehouse(db) -> None:
     config["updated_at"] = utc_now_iso()
     db.collection("settings").document("wms_config").set(config)
     batch = db.batch()
-    for location in DEFAULT_LOCATIONS:
+    for location in SYSTEM_LOCATIONS:
         clean_location = copy.deepcopy(location)
         clean_location["updated_at"] = utc_now_iso()
         batch.set(

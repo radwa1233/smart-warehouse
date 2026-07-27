@@ -63,7 +63,7 @@ const layoutLabels = {
 const strategyLabels = {
     DYNAMIC_RANDOM: "تلقائي ومرن",
     NEAREST_AVAILABLE: "اقرب مكان متاح",
-    ABC_SLOTTING: "ABC حسب حركة المنتج",
+    ABC_SLOTTING: "حسب حركة البيع والخروج",
     FIXED_SLOTTING: "مكان ثابت لكل منتج",
 };
 
@@ -276,30 +276,24 @@ function renderSettings(settings) {
     updateLocationFieldVisibility();
 }
 
-function abcBadge(abcClass) {
-    const styles = { A: "success", B: "warning", C: "neutral" };
-    if (abcClass === "N") {
-        return badge("لم يصنف بعد", "neutral");
+function trafficBadge(product) {
+    if (!product || Number(product.shipped_30d || 0) <= 0 || product.abc_class === "N") {
+        return badge("لسه مفيش خروج كفاية", "neutral");
     }
-    return badge(`فئة ${abcClass || "C"}`, styles[abcClass] || "neutral");
-}
-
-function utilizationCell(value) {
-    const wrapper = document.createElement("div");
-    wrapper.className = "utilization-cell";
-    const bar = document.createElement("span");
-    bar.className = "utilization-bar";
-    const fill = document.createElement("span");
-    fill.style.width = `${Math.max(0, Math.min(100, Number(value || 0)))}%`;
-    bar.append(fill);
-    const label = document.createElement("strong");
-    label.textContent = `${number(value)}%`;
-    wrapper.append(bar, label);
-    return wrapper;
+    if (product.abc_class === "A") return badge("حركة عالية", "success");
+    if (product.abc_class === "B") return badge("حركة متوسطة", "warning");
+    return badge("حركة قليلة", "neutral");
 }
 
 function setMeter(id, value) {
     byId(id).style.width = `${Math.max(0, Math.min(100, Number(value || 0)))}%`;
+}
+
+function setAnalyticsCardStatus(valueId, status) {
+    const card = byId(valueId).closest(".analytics-card");
+    if (!card) return;
+    card.classList.remove("status-good", "status-warning", "status-danger", "status-neutral");
+    card.classList.add(`status-${status}`);
 }
 
 function renderRecommendations(items) {
@@ -357,43 +351,49 @@ function renderRecommendations(items) {
     );
 }
 
-function renderLocationMap(locations) {
-    const container = byId("analytics-location-map");
-    if (!locations.length) {
+function renderTrafficGuidance(products, locations) {
+    const container = byId("traffic-guidance-list");
+    const movedProducts = [...products]
+        .filter((product) => Number(product.shipped_30d || 0) > 0)
+        .sort((a, b) => Number(b.shipped_30d || 0) - Number(a.shipped_30d || 0));
+    if (!movedProducts.length) {
         const empty = document.createElement("div");
-        empty.className = "visual-empty";
-        empty.textContent = "اضف اماكن التخزين لعرض خريطة السعة";
+        empty.className = "traffic-guidance-empty";
+        empty.textContent = "لسه مفيش حركات خروج كفاية بعد اول عمليات خروج هنقولك انهي منتجات تتحط قريب من البوابة";
         container.replaceChildren(empty);
         return;
     }
+
+    const suitableLocations = [...locations]
+        .filter((location) => (
+            location.remaining === null
+            || location.remaining === undefined
+            || Number(location.remaining) > 0
+        ))
+        .sort((a, b) => Number(a.travel_rank || 999999) - Number(b.travel_rank || 999999));
+    const closestLocation = suitableLocations[0];
+    const highTrafficProducts = movedProducts.filter((product) => product.abc_class === "A");
+    const selectedProducts = (highTrafficProducts.length ? highTrafficProducts : movedProducts).slice(0, 3);
+
     container.replaceChildren(
-        ...locations.slice(0, 10).map((location) => {
-            const row = document.createElement("div");
-            row.className = "location-map-row";
-            const heading = document.createElement("div");
-            const name = document.createElement("strong");
-            name.textContent = location.display_name || location.name || location.location_id;
-            const values = document.createElement("span");
-            values.textContent = `${number(location.used)} من ${Number(location.capacity) > 0 ? number(location.capacity) : "غير محدودة"} قطعة`;
-            heading.append(name, values);
-
-            const track = document.createElement("div");
-            track.className = "capacity-track";
-            const fill = document.createElement("span");
-            const utilization = Math.max(0, Math.min(100, Number(location.utilization_pct || 0)));
-            fill.style.width = `${utilization}%`;
-            fill.className = utilization >= 95 ? "critical" : (utilization >= 85 ? "warning" : "healthy");
-            track.append(fill);
-
-            const footer = document.createElement("div");
-            footer.className = "location-map-footer";
-            const utilizationLabel = document.createElement("span");
-            utilizationLabel.textContent = `${number(location.utilization_pct)}% مستخدم`;
-            const rules = document.createElement("span");
-            rules.textContent = `المسافة رقم ${number(location.travel_rank)} · ABC ${(location.abc_classes || []).join(", ")}`;
-            footer.append(utilizationLabel, rules);
-            row.append(heading, track, footer);
-            return row;
+        ...selectedProducts.map((product) => {
+            const card = document.createElement("article");
+            card.className = "traffic-guidance-card";
+            const icon = document.createElement("span");
+            icon.className = "traffic-guidance-icon";
+            icon.textContent = "↗";
+            const content = document.createElement("div");
+            const title = document.createElement("h4");
+            title.textContent = `${product.name} يتحط قريب من البوابة`;
+            const detail = document.createElement("p");
+            detail.textContent = `خرج منه ${number(product.shipped_30d)} قطعة خلال اخر 30 يوم`;
+            const action = document.createElement("strong");
+            action.textContent = closestLocation
+                ? `اقرب مكان متاح حاليا ${closestLocation.display_name || closestLocation.name || closestLocation.location_id}`
+                : "اضف مكان تخزين قريب من البوابة من اعدادات المخزن";
+            content.append(title, detail, action);
+            card.append(icon, content);
+            return card;
         }),
     );
 }
@@ -406,12 +406,22 @@ function renderAnalytics(data) {
     const products = analytics.products || [];
     const reorderCount = Number(analytics.reorder_product_count || 0);
     const healthyProductCount = Math.max(0, products.length - reorderCount);
+    const hasOperationalData = intelligence.has_operational_data !== false;
     setText("analytics-space", `${number(space.utilization_pct)}%`);
     setText(
         "analytics-space-detail",
-        `${number(space.used)} قطعة مخزنة من سعة ${number(space.capacity)} قطعة`,
+        `${number(space.used)} قطعة من اجمالي سعة الاماكن المسجلة ${number(space.capacity)} قطعة`,
     );
     setMeter("analytics-space-meter", space.utilization_pct);
+    if (!hasOperationalData || Number(space.capacity || 0) <= 0) {
+        setAnalyticsCardStatus("analytics-space", "neutral");
+    } else if (Number(space.utilization_pct || 0) >= 95) {
+        setAnalyticsCardStatus("analytics-space", "danger");
+    } else if (Number(space.utilization_pct || 0) >= 85) {
+        setAnalyticsCardStatus("analytics-space", "warning");
+    } else {
+        setAnalyticsCardStatus("analytics-space", "good");
+    }
     setText("analytics-turnover", `${number(analytics.turnover_30d_estimate)}×`);
     setText("analytics-travel", number(analytics.average_travel_rank));
     setText(
@@ -420,50 +430,82 @@ function renderAnalytics(data) {
     );
     setText(
         "analytics-placement-detail",
-        `${number(intelligence.compliant_box_count)} من ${number(intelligence.stored_box_count)} صندوق مطابق لطريقة التخزين`,
+        `${number(intelligence.compliant_box_count)} من ${number(intelligence.stored_box_count)} صندوق في مكان مناسب حسب اعداداتك`,
     );
     setMeter("analytics-placement-meter", intelligence.placement_compliance_pct);
+    if (!hasOperationalData || Number(intelligence.stored_box_count || 0) <= 0) {
+        setAnalyticsCardStatus("analytics-placement", "neutral");
+    } else if (Number(intelligence.placement_compliance_pct || 0) >= 90) {
+        setAnalyticsCardStatus("analytics-placement", "good");
+    } else if (Number(intelligence.placement_compliance_pct || 0) >= 60) {
+        setAnalyticsCardStatus("analytics-placement", "warning");
+    } else {
+        setAnalyticsCardStatus("analytics-placement", "danger");
+    }
     setText("analytics-inventory", `${number(healthyProductCount)} / ${number(products.length)}`);
     setText(
         "analytics-inventory-detail",
         reorderCount
-            ? `${number(reorderCount)} منتج يحتاج مراجعة الكمية`
-            : "كل المنتجات اعلى من نقطة اعادة الطلب",
+            ? `${number(reorderCount)} منتج وصل للحد الذي يحتاج طلب شراء`
+            : "لا يوجد منتج قريب من النفاد",
     );
     setMeter(
         "analytics-inventory-meter",
-        products.length ? (healthyProductCount / products.length) * 100 : 100,
+        products.length ? (healthyProductCount / products.length) * 100 : 0,
     );
+    if (!hasOperationalData || !products.length) {
+        setAnalyticsCardStatus("analytics-inventory", "neutral");
+    } else if (!reorderCount) {
+        setAnalyticsCardStatus("analytics-inventory", "good");
+    } else if (!healthyProductCount) {
+        setAnalyticsCardStatus("analytics-inventory", "danger");
+    } else {
+        setAnalyticsCardStatus("analytics-inventory", "warning");
+    }
 
     const criticalCount = Number(intelligence.critical_location_count || 0);
     const crowdedCount = Number(intelligence.crowded_location_count || 0);
     const receivingUnits = Number(intelligence.receiving_units || 0);
-    const risk = criticalCount > 0 || receivingUnits > 0
-        ? "High"
-        : (crowdedCount > 0 || reorderCount > 0 ? "Medium" : "Low");
-    const priority = criticalCount
-        ? "السعة"
+    const risk = !hasOperationalData
+        ? "Neutral"
+        : (criticalCount > 0 || receivingUnits > 0
+            ? "High"
+            : (crowdedCount > 0 || reorderCount > 0 ? "Medium" : "Low"));
+    const priority = !hasOperationalData
+        ? "لا توجد بيانات بعد"
+        : (criticalCount
+        ? "فرغ الاماكن الممتلئة"
         : (receivingUnits
-            ? "الاستلام"
+            ? "سكن القطع المنتظرة"
             : (crowdedCount
-                ? "السعة"
-                : (reorderCount ? "مخزون منخفض" : "لا توجد مشكلة")));
+                ? "راجع سعة الاماكن"
+                : (reorderCount ? "جهز طلب شراء" : "الوضع مستقر"))));
     setText("analytics-risk", priority);
     setText(
         "analytics-risk-detail",
-        criticalCount
+        !hasOperationalData
+            ? "سجل اول دخول ليبدأ التحليل"
+            : (criticalCount
             ? `${number(criticalCount)} مكان ممتلئ بشكل حرج`
             : (receivingUnits
                 ? `${number(receivingUnits)} قطعة تنتظر في منطقة الاستلام`
                 : (crowdedCount
                     ? `${number(crowdedCount)} مكان قريب من الامتلاء`
-                    : "لا توجد مشكلة سعة عاجلة")),
+                    : (reorderCount
+                        ? `${number(reorderCount)} منتج يحتاج طلب شراء`
+                        : "لا يوجد اجراء عاجل")))),
     );
     byId("analytics-risk").className = `risk-${risk.toLowerCase()}`;
+    setAnalyticsCardStatus(
+        "analytics-risk",
+        risk === "High"
+            ? "danger"
+            : (risk === "Medium" ? "warning" : (risk === "Neutral" ? "neutral" : "good")),
+    );
 
     const stats = data.stats || {};
     const stockParts = [
-        `${number(space.used)} مخزن`,
+        `${number(space.used)} قطعة في اماكن التخزين`,
         Number(stats.receiving || 0) ? `${number(stats.receiving)} في الاستلام` : "",
         Number(stats.quarantine || 0) ? `${number(stats.quarantine)} مرتجع` : "",
         Number(stats.picked || 0) ? `${number(stats.picked)} جاهز للخروج` : "",
@@ -481,30 +523,6 @@ function renderAnalytics(data) {
         `${number(intelligence.compliant_box_count)} من ${number(intelligence.stored_box_count)} صندوق`,
     );
 
-    const hasOperationalData = intelligence.has_operational_data !== false;
-    setText("intelligence-score", hasOperationalData ? number(intelligence.score) : "—");
-    setText("intelligence-grade", intelligence.grade || "لا توجد بيانات");
-    byId("intelligence-grade").className = `health-grade grade-${String(intelligence.grade || "").toLowerCase().replaceAll(" ", "-")}`;
-    byId("intelligence-score-ring").style.setProperty(
-        "--score",
-        hasOperationalData
-            ? Math.max(0, Math.min(100, Number(intelligence.score || 0)))
-            : 0,
-    );
-    setText("strategy-insight-title", intelligence.strategy_title || "تحليل المخزن");
-    setText("strategy-insight-text", intelligence.strategy_description || "");
-    setText("settings-impact-note", intelligence.settings_impact_message || "");
-    setText(
-        "analytics-layout",
-        layoutLabels[analytics.layout_type] || analytics.layout_type || "شكل التخزين —",
-    );
-    setText(
-        "analytics-strategy",
-        strategyLabels[analytics.allocation_strategy]
-            || analytics.allocation_strategy
-            || "طريقة التوزيع —",
-    );
-
     const warning = byId("analytics-warning");
     if (Number(analytics.fixed_assignments_missing || 0) > 0) {
         warning.textContent = `${number(analytics.fixed_assignments_missing)} منتج يحتاج مكان تخزين ثابت وستبقى صناديقه الجديدة في الاستلام حتى يتم تحديده`;
@@ -514,45 +532,7 @@ function renderAnalytics(data) {
     }
 
     renderRecommendations(intelligence.recommendations || []);
-    renderLocationMap(analytics.locations || []);
-
-    const locationsBody = byId("analytics-locations-body");
-    const locations = analytics.locations || [];
-    if (!locations.length) {
-        emptyTable(locationsBody, 5, "اضف اماكن تخزين لعرض نسبة الاستخدام");
-    } else {
-        locationsBody.replaceChildren(
-            ...locations.slice(0, 12).map((location) =>
-                tableRow([
-                    location.display_name || location.name || location.location_id,
-                    `${number(location.used)} / ${Number(location.capacity) > 0 ? number(location.capacity) : "غير محدودة"}`,
-                    utilizationCell(location.utilization_pct),
-                    `#${number(location.travel_rank)}`,
-                    (location.abc_classes || []).join(", "),
-                ]),
-            ),
-        );
-    }
-
-    const productsBody = byId("analytics-products-body");
-    const tableProducts = analytics.products || [];
-    if (!tableProducts.length) {
-        emptyTable(productsBody, 5, "اضف منتجات لعرض توصيات التخطيط");
-    } else {
-        productsBody.replaceChildren(
-            ...tableProducts.slice(0, 12).map((product) =>
-                tableRow([
-                    `${product.sku} — ${product.name}`,
-                    abcBadge(product.abc_class),
-                    number(product.available),
-                    number(product.reorder_point),
-                    product.reorder_now
-                        ? badge("اطلب كمية", "danger")
-                        : badge("الكمية جيدة", "success"),
-                ]),
-            ),
-        );
-    }
+    renderTrafficGuidance(analytics.products || [], analytics.locations || []);
 
     setText("analytics-stock-cost", money(financials.stock_purchase_value));
     setText("analytics-stock-sales", money(financials.stock_selling_value));
@@ -576,7 +556,7 @@ function renderDashboard(data) {
     ).length;
     setText("stat-on-hand", number(stats.on_hand));
     const stockDetailParts = [
-        `${number(data.analytics?.space?.used || 0)} مخزن`,
+        `${number(data.analytics?.space?.used || 0)} قطعة في اماكن التخزين`,
         Number(stats.receiving || 0) ? `${number(stats.receiving)} في الاستلام` : "",
         Number(stats.quarantine || 0) ? `${number(stats.quarantine)} مرتجع` : "",
         Number(stats.picked || 0) ? `${number(stats.picked)} جاهز للخروج` : "",
@@ -644,7 +624,7 @@ function renderProducts() {
                 )}`,
                 number(product.generated_label_count || 0),
                 number(product.on_hand),
-                abcBadge(analyticsBySku.get(product.sku)?.abc_class || product.abc_class),
+                trafficBadge(analyticsBySku.get(product.sku)),
                 product.fixed_location_id || "غير محدد",
                 editButton,
             ]);
@@ -684,15 +664,19 @@ function clearProductEdit() {
     updateProductPricePreview();
 }
 
-function locationAddress(location) {
-    const layout = state.settings?.layout_type || "AISLE_RACK_LEVEL_BIN";
-    if (["ZONE_ONLY", "FLOOR_STORAGE"].includes(layout)) {
-        return location.zone || "—";
-    }
-    const fields = layout === "AISLE_RACK_BIN"
-        ? [location.aisle, location.rack, location.bin]
-        : [location.aisle, location.rack, location.level, location.bin];
-    return fields.filter(Boolean).join(" / ") || location.zone || "—";
+function locationProximityLabel(rank) {
+    const value = Number(rank || 0);
+    if (value <= 1) return "الاقرب للبوابة";
+    if (value <= 3) return "قريب من البوابة";
+    if (value <= 6) return "مسافة متوسطة";
+    return "بعيد عن البوابة";
+}
+
+function automaticClassesForRank(rank) {
+    const value = Number(rank || 1);
+    if (value <= 2) return "A";
+    if (value <= 5) return "A,B";
+    return "B,C";
 }
 
 function renderLocations() {
@@ -701,20 +685,62 @@ function renderLocations() {
     );
     const tbody = byId("locations-table-body");
     if (!storageLocations.length) {
-        emptyTable(tbody, 5, "اضف اول مكان تخزين");
+        emptyTable(tbody, 4, "اضف اول مكان حقيقي في مخزنك");
         return;
     }
     tbody.replaceChildren(
-        ...storageLocations.map((location) =>
-            tableRow([
-                `${location.location_id} — ${location.name}`,
-                locationAddress(location),
-                `${number(location.current_units)} / ${Number(location.capacity_units) > 0 ? number(location.capacity_units) : "غير محدودة"}`,
-                `#${number(location.travel_rank)}`,
-                (location.abc_classes || []).join(", "),
-            ]),
-        ),
+        ...storageLocations.map((location) => {
+            const editButton = document.createElement("button");
+            editButton.type = "button";
+            editButton.className = "button button-secondary button-small";
+            editButton.textContent = "تعديل";
+            editButton.addEventListener("click", () => startLocationEdit(location.location_id));
+            return tableRow([
+                location.name || location.location_id,
+                `${number(location.current_units)} من ${Number(location.capacity_units) > 0 ? number(location.capacity_units) : "غير محدودة"} قطعة`,
+                locationProximityLabel(location.travel_rank),
+                editButton,
+            ]);
+        }),
     );
+}
+
+function startLocationEdit(locationId) {
+    const location = state.locations.find((item) => item.location_id === locationId);
+    if (!location) return;
+    byId("location-id").value = location.location_id;
+    byId("location-name").value = location.name || "";
+    byId("location-zone").value = location.zone || "";
+    byId("location-aisle").value = location.aisle || "";
+    byId("location-rack").value = location.rack || "";
+    byId("location-level").value = location.level || "";
+    byId("location-bin").value = location.bin || "";
+    byId("location-capacity").value = Number(location.capacity_units || 1);
+    byId("location-travel-rank").value = Math.max(1, Number(location.travel_rank || 1));
+    byId("location-abc-classes").value = (location.abc_classes || ["A", "B", "C"]).join(",");
+    byId("save-location").textContent = "حفظ التعديلات";
+    byId("cancel-location-edit").classList.remove("hidden");
+    updateLocationFieldVisibility();
+    byId("location-form").scrollIntoView?.({ behavior: "smooth", block: "start" });
+}
+
+function clearLocationEdit() {
+    byId("location-form").reset();
+    byId("location-id").value = "";
+    byId("location-capacity").value = "100";
+    byId("location-travel-rank").value = "1";
+    byId("location-abc-classes").value = "A";
+    byId("save-location").textContent = "حفظ المكان";
+    byId("cancel-location-edit").classList.add("hidden");
+    updateLocationFieldVisibility();
+}
+
+function newLocationId() {
+    let locationId = "";
+    do {
+        locationId = `LOC-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    } while (state.locations.some((location) => location.location_id === locationId));
+    return locationId;
 }
 
 function updateFixedLocationOptions() {
@@ -1406,10 +1432,12 @@ async function saveLocation(event) {
     button.disabled = true;
     button.textContent = "جار الحفظ";
     try {
+        const travelRank = Math.max(1, Number(byId("location-travel-rank").value || 1));
+        const locationId = byId("location-id").value || newLocationId();
         const result = await api("/api/locations", {
             method: "POST",
             body: {
-                location_id: byId("location-id").value,
+                location_id: locationId,
                 name: byId("location-name").value,
                 location_type: "STORAGE",
                 zone: byId("location-zone").value,
@@ -1418,19 +1446,15 @@ async function saveLocation(event) {
                 level: byId("location-level").value,
                 bin: byId("location-bin").value,
                 capacity_units: Number(byId("location-capacity").value),
-                travel_rank: Number(byId("location-travel-rank").value),
-                abc_classes: byId("location-abc-classes").value,
+                travel_rank: travelRank,
+                abc_classes: automaticClassesForRank(travelRank),
                 active: true,
             },
         });
         resultBox.className = "result-box success";
         resultBox.textContent = `تم حفظ ${result.location.name} واصبح متاحا للتسكين التلقائي`;
         resultBox.classList.remove("hidden");
-        form.reset();
-        byId("location-capacity").value = "100";
-        byId("location-travel-rank").value = "1";
-        byId("location-abc-classes").value = "A,B,C";
-        updateLocationFieldVisibility();
+        clearLocationEdit();
         await loadAll();
         toast("تم حفظ مكان التخزين", "success");
     } catch (error) {
@@ -1439,7 +1463,7 @@ async function saveLocation(event) {
         resultBox.classList.remove("hidden");
     } finally {
         button.disabled = false;
-        button.textContent = "حفظ المكان";
+        button.textContent = byId("location-id").value ? "حفظ التعديلات" : "حفظ المكان";
     }
 }
 
@@ -1588,6 +1612,7 @@ function registerEvents() {
     byId("inventory-location-filter").addEventListener("change", renderInventoryByLocation);
     byId("settings-form").addEventListener("submit", saveSettings);
     byId("location-form").addEventListener("submit", saveLocation);
+    byId("cancel-location-edit").addEventListener("click", clearLocationEdit);
     document.querySelectorAll('input[name="layout_type"]').forEach((input) => {
         input.addEventListener("change", updateLocationFieldVisibility);
     });

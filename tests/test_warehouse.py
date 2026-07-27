@@ -10,6 +10,7 @@ from tools.reset_firebase import (
     _delete_documents,
     _read_documents,
 )
+from wms.constants import SYSTEM_LOCATIONS
 from wms.engine import classify_products_abc
 from wms.repository import decode_product_document, encode_product_document
 from wms.errors import DomainError
@@ -41,6 +42,12 @@ class WarehouseServiceTests(unittest.TestCase):
         self.assertFalse(intelligence["has_operational_data"])
         self.assertEqual(intelligence["score"], 0)
         self.assertEqual(intelligence["grade"], "لا توجد بيانات")
+
+    def test_fresh_firebase_setup_does_not_create_fake_storage_locations(self) -> None:
+        self.assertTrue(SYSTEM_LOCATIONS)
+        self.assertTrue(
+            all(location["location_type"] != "STORAGE" for location in SYSTEM_LOCATIONS)
+        )
 
     def test_compact_firestore_product_schema_round_trip(self) -> None:
         product = self.repository.get_product("ITEM-103")
@@ -939,7 +946,7 @@ class WarehouseServiceTests(unittest.TestCase):
         self.assertEqual(product["abc_class"], "A")
         self.assertGreaterEqual(analytics["turnover_30d_estimate"], 0)
 
-    def test_intelligence_recalculates_and_location_labels_follow_settings(self) -> None:
+    def test_intelligence_recalculates_and_keeps_friendly_location_names(self) -> None:
         self.service.save_product(
             {
                 "sku": "ITEM-103",
@@ -957,7 +964,10 @@ class WarehouseServiceTests(unittest.TestCase):
             }
         )
         before = self.service.dashboard()["analytics"]
-        self.assertIn("مستوى", before["locations"][0]["display_name"])
+        self.assertEqual(
+            before["locations"][0]["display_name"],
+            before["locations"][0]["name"],
+        )
         self.assertEqual(
             before["intelligence"]["strategy_title"],
             "التسكين حسب حركة المنتج يعمل حاليا",
@@ -970,7 +980,10 @@ class WarehouseServiceTests(unittest.TestCase):
             }
         )
         after = self.service.dashboard()["analytics"]
-        self.assertNotIn("مستوى", after["locations"][0]["display_name"])
+        self.assertEqual(
+            after["locations"][0]["display_name"],
+            after["locations"][0]["name"],
+        )
         self.assertEqual(
             after["intelligence"]["strategy_title"],
             "موازنة السعة تعمل حاليا",

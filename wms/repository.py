@@ -7,7 +7,7 @@ import os
 import threading
 from typing import ClassVar, Protocol
 
-from .constants import DEFAULT_CONFIG, DEFAULT_LOCATIONS
+from .constants import DEFAULT_CONFIG, DEFAULT_LOCATIONS, SYSTEM_LOCATIONS
 from .engine import build_movement_plan, utc_now_iso
 from .errors import DomainError
 
@@ -429,7 +429,7 @@ class FirestoreWarehouseRepository:
         locations = self.db.collection(self.COLLECTIONS["locations"])
         if not next(locations.limit(1).stream(), None):
             batch = self.db.batch()
-            for location in DEFAULT_LOCATIONS:
+            for location in SYSTEM_LOCATIONS:
                 batch.set(locations.document(location["location_id"]), copy.deepcopy(location))
             batch.commit()
 

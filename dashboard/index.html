@@ -164,49 +164,46 @@
                     </div>
                 </div>
 
-                <div class="intelligence-hero">
-                    <div id="intelligence-score-ring" class="score-ring" style="--score: 0">
+                <div class="traffic-guidance">
+                    <div class="traffic-guidance-heading">
                         <div>
-                            <strong id="intelligence-score">0</strong>
-                            <span>/ 100</span>
-                            <small>التقييم العام</small>
+                            <p class="eyebrow">ترتيب عملي حسب حركة الخروج</p>
+                            <h3>ايه يتحط قريب من البوابة؟</h3>
+                            <p>النظام يراجع خروج اخر 30 يوم ويقترح اقرب مكان للمنتجات الاكثر حركة</p>
                         </div>
                     </div>
-                    <div class="intelligence-summary">
-                        <div class="analytics-context">
-                            <span id="intelligence-grade" class="health-grade">لا توجد بيانات</span>
-                            <span id="analytics-layout" class="badge neutral">شكل التخزين —</span>
-                            <span id="analytics-strategy" class="badge">طريقة التوزيع —</span>
-                        </div>
-                        <h3 id="strategy-insight-title">جار تحليل اعدادات المخزن</h3>
-                        <p id="strategy-insight-text">النظام يراجع السعة وحركة المنتجات واماكن الصناديق الحالية</p>
-                        <div id="settings-impact-note" class="settings-impact-note"></div>
-                    </div>
+                    <div id="traffic-guidance-list" class="traffic-guidance-list"></div>
+                </div>
+
+                <div class="analytics-status-legend" aria-label="معنى الالوان">
+                    <span class="legend-good">● اخضر يعني الوضع جيد</span>
+                    <span class="legend-warning">● اصفر يعني يحتاج متابعة</span>
+                    <span class="legend-danger">● احمر يعني يحتاج تدخل</span>
                 </div>
 
                 <div class="analytics-cards intelligence-kpis">
                     <div class="analytics-card">
-                        <span>السعة المستخدمة</span>
+                        <span>استخدام اماكن التخزين</span>
                         <strong id="analytics-space">0%</strong>
                         <small id="analytics-space-detail">0 قطعة مخزنة من سعة 0 قطعة</small>
                         <div class="mini-meter"><span id="analytics-space-meter" style="width: 0%"></span></div>
                     </div>
                     <div class="analytics-card">
-                        <span>الصناديق في المكان الصحيح</span>
+                        <span>الصناديق في اماكن مناسبة</span>
                         <strong id="analytics-placement">0%</strong>
-                        <small id="analytics-placement-detail">0 من 0 صندوق مطابق لطريقة التخزين</small>
+                        <small id="analytics-placement-detail">0 من 0 صندوق في مكان مناسب حسب اعداداتك</small>
                         <div class="mini-meter"><span id="analytics-placement-meter" style="width: 0%"></span></div>
                     </div>
                     <div class="analytics-card">
-                        <span>منتجات كميتها كافية</span>
+                        <span>المنتجات البعيدة عن النفاد</span>
                         <strong id="analytics-inventory">0 / 0</strong>
-                        <small id="analytics-inventory-detail">0 منتج يحتاج مراجعة</small>
+                        <small id="analytics-inventory-detail">لا يوجد منتج قريب من النفاد</small>
                         <div class="mini-meter"><span id="analytics-inventory-meter" style="width: 0%"></span></div>
                     </div>
                     <div class="analytics-card">
-                        <span>الاولوية الحالية</span>
-                        <strong id="analytics-risk">لا توجد مشكلة عاجلة</strong>
-                        <small id="analytics-risk-detail">لا توجد مشكلة سعة عاجلة</small>
+                        <span>اهم شيء يحتاج تدخل</span>
+                        <strong id="analytics-risk">الوضع مستقر</strong>
+                        <small id="analytics-risk-detail">لا يوجد اجراء عاجل</small>
                     </div>
                 </div>
                 <div class="intelligence-section-heading finance-heading">
@@ -253,7 +250,7 @@
                         <div>
                             <strong>السعة المستخدمة</strong>
                             <span id="calculation-capacity">0 ÷ 0 = 0%</span>
-                            <small>القطع المخزنة مقسومة على السعة التي ادخلتها للمواقع وليست بالمتر المربع</small>
+                            <small>السعة هي مجموع سعات اماكن التخزين التي اضفتها في اعدادات المخزن وليست مساحة بالمتر</small>
                         </div>
                         <div>
                             <strong>تنبيه المخزون</strong>
@@ -277,57 +274,6 @@
                 </div>
                 <div id="recommendations-list" class="recommendations-list"></div>
 
-                <div class="analytics-visual-grid analytics-visual-grid-single">
-                    <div class="analytics-visual-card">
-                        <div class="visual-card-heading">
-                            <div>
-                                <p class="eyebrow">سعة الاماكن</p>
-                                <h3>القطع المخزنة في كل مكان</h3>
-                            </div>
-                        </div>
-                        <div id="analytics-location-map" class="location-map"></div>
-                    </div>
-                </div>
-
-                <details class="analytics-details">
-                    <summary>عرض جداول المخزن بالتفصيل</summary>
-                    <div class="analytics-tables">
-                        <div>
-                            <h3>استخدام اماكن التخزين</h3>
-                            <div class="table-wrap">
-                                <table>
-                                    <thead>
-                                        <tr>
-                                            <th>المكان</th>
-                                            <th>المستخدم من السعة</th>
-                                            <th>نسبة الاستخدام</th>
-                                            <th>المسافة</th>
-                                            <th>ABC</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody id="analytics-locations-body"></tbody>
-                                </table>
-                            </div>
-                        </div>
-                        <div>
-                            <h3>تخطيط المنتجات</h3>
-                            <div class="table-wrap">
-                                <table>
-                                    <thead>
-                                        <tr>
-                                            <th>المنتج</th>
-                                            <th>ABC</th>
-                                            <th>المتاح</th>
-                                            <th>نقطة اعادة الطلب</th>
-                                            <th>المطلوب</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody id="analytics-products-body"></tbody>
-                                </table>
-                            </div>
-                        </div>
-                    </div>
-                </details>
             </article>
 
             <article class="panel">
@@ -558,7 +504,7 @@
                                 <th>الربح</th>
                                 <th>الملصقات</th>
                                 <th>الرصيد الحالي</th>
-                                <th>ABC</th>
+                                <th>حركة المنتج</th>
                                 <th>المكان الثابت</th>
                                 <th>تعديل</th>
                             </tr>
@@ -699,8 +645,8 @@
                         <label class="choice-card">
                             <input type="radio" name="allocation_strategy" value="ABC_SLOTTING">
                             <span class="choice-check">✓</span>
-                            <strong>ABC حسب حركة المنتج</strong>
-                            <small>المنتجات الاسرع حركة تبقى اقرب</small>
+                            <strong>حسب حركة البيع والخروج</strong>
+                            <small>المنتجات التي تخرج اكثر تبقى اقرب للبوابة</small>
                         </label>
                         <label class="choice-card">
                             <input type="radio" name="allocation_strategy" value="FIXED_SLOTTING">
@@ -722,18 +668,18 @@
                 <div class="panel-heading">
                     <div>
                         <p class="eyebrow">خريطة التخزين</p>
-                        <h2>اضافة اماكن التخزين الحقيقية</h2>
-                        <p class="panel-copy">السعة تحدد اين يمكن وضع الصناديق ورقم المسافة 1 يعني اقرب مكان للبوابة</p>
+                        <h2>اماكن مخزنك الحقيقية</h2>
+                        <p class="panel-copy">اضف كل منطقة او رف مرة واحدة وحدد اقصى عدد قطع يشيله وقربه من البوابة</p>
                     </div>
                 </div>
+                <div class="location-help-note">
+                    النظام لا يعرف شكل باقي المخزن وحده كل مكان يظهر هنا هو مكان تمت اضافته في هذه الصفحة ولو وجدت اماكن A او B او C فهي عينات من النسخة القديمة ويمكنك تغييرها من زر تعديل
+                </div>
                 <form id="location-form" class="location-form">
-                    <label class="field">
-                        <span>كود المكان</span>
-                        <input id="location-id" required type="text" placeholder="LOC-A01-R01-L01-B01">
-                    </label>
+                    <input id="location-id" type="hidden">
                     <label class="field">
                         <span>اسم المكان</span>
-                        <input id="location-name" required type="text" placeholder="Aisle 01 / Rack 01 / Level 01 / Bin 01">
+                        <input id="location-name" required type="text" placeholder="مثال رف قطع السباكة">
                     </label>
                     <label class="field location-structure-field" data-location-field="zone">
                         <span>المنطقة</span>
@@ -756,26 +702,18 @@
                         <input id="location-bin" type="text" placeholder="01">
                     </label>
                     <label class="field">
-                        <span>السعة بعدد القطع</span>
+                        <span>اقصى عدد قطع يشيله المكان</span>
                         <input id="location-capacity" required type="number" min="1" step="1" value="100">
-                        <small>مثال 100 تعني ان المكان يسع 100 قطعة وليست بالمتر المربع</small>
+                        <small>مثال 100 يعني ان المكان كله يشيل 100 قطعة</small>
                     </label>
                     <label class="field">
-                        <span>ترتيب المسافة</span>
-                        <input id="location-travel-rank" required type="number" min="0" step="1" value="1">
+                        <span>ترتيب قرب المكان من البوابة</span>
+                        <input id="location-travel-rank" required type="number" min="1" step="1" value="1">
+                        <small>1 هو الاقرب وكلما زاد الرقم كان المكان ابعد</small>
                     </label>
-                    <label class="field">
-                        <span>فئات ABC المسموح بها</span>
-                        <select id="location-abc-classes">
-                            <option value="A,B,C">A و B و C</option>
-                            <option value="A">A فقط الاسرع حركة</option>
-                            <option value="B">B فقط</option>
-                            <option value="C">C فقط الابطأ حركة</option>
-                            <option value="A,B">A و B</option>
-                            <option value="B,C">B و C</option>
-                        </select>
-                    </label>
+                    <input id="location-abc-classes" type="hidden" value="A,B,C">
                     <button id="save-location" class="button button-primary" type="submit">حفظ المكان</button>
+                    <button id="cancel-location-edit" class="button button-secondary hidden" type="button">الغاء التعديل</button>
                 </form>
                 <div id="location-result" class="result-box hidden" aria-live="polite"></div>
                 <div class="table-wrap location-table">
@@ -783,10 +721,9 @@
                         <thead>
                             <tr>
                                 <th>المكان</th>
-                                <th>العنوان</th>
                                 <th>المستخدم من السعة</th>
-                                <th>المسافة</th>
-                                <th>فئات ABC</th>
+                                <th>قربه من البوابة</th>
+                                <th>تعديل</th>
                             </tr>
                         </thead>
                         <tbody id="locations-table-body"></tbody>

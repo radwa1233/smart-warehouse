@@ -29,6 +29,9 @@ def _new_id(prefix: str) -> str:
 
 
 def _display_location_for_layout(location: dict, layout_type: str) -> str:
+    friendly_name = str(location.get("name", "")).strip()
+    if friendly_name:
+        return friendly_name
     zone = str(location.get("zone", "")).strip()
     aisle = str(location.get("aisle", "")).strip()
     rack = str(location.get("rack", "")).strip()
@@ -198,14 +201,6 @@ def _build_warehouse_intelligence(
                 )
             ):
                 fixed_full.append(product)
-    missing_abc_coverage = [
-        abc_class
-        for abc_class in ("A", "B", "C")
-        if not any(
-            abc_class in location.get("abc_classes", [])
-            for location in location_analytics
-        )
-    ]
     distance_ranks = {
         int(item.get("travel_rank", 0) or 0) for item in location_analytics
     }
@@ -257,8 +252,6 @@ def _build_warehouse_intelligence(
             70,
             (len(fixed_missing) / max(1, len(product_analytics))) * 70,
         )
-    if strategy == "ABC_SLOTTING":
-        setup_score -= len(missing_abc_coverage) * 15
     if distance_not_configured:
         setup_score -= 25
     setup_score = round(max(0, setup_score), 1)
@@ -365,16 +358,16 @@ def _build_warehouse_intelligence(
         strategy_action = {
             "DYNAMIC_RANDOM": "انقل الصناديق الموضحة الى اماكن بها سعة فارغة اكبر.",
             "NEAREST_AVAILABLE": "انقل الصناديق الموضحة الى اقرب اماكن مناسبة.",
-            "ABC_SLOTTING": "انقل المنتجات الاسرع حركة الى اماكن اقرب تناسب فئة ABC.",
+            "ABC_SLOTTING": "انقل المنتجات الاكثر خروجا الى الاماكن الاقرب للبوابة.",
             "FIXED_SLOTTING": "انقل كل صندوق موضح الى المكان الثابت لمنتجه.",
         }.get(strategy, "نفذ قائمة النقل المقترحة.")
         add_recommendation(
             "HIGH" if placement_compliance < 60 else "MEDIUM",
             "التحسين",
-            "اعد ترتيب الصناديق حسب الطريقة المختارة",
-            f"{len(relocation_plan)} صندوق لا يطابق طريقة التسكين الحالية.",
+            "انقل الصناديق الموجودة في اماكن غير مناسبة",
+            f"يوجد {len(relocation_plan)} صندوق في مكان لا يناسب اعداد التوزيع الحالي.",
             strategy_action,
-            f"يرفع مطابقة التسكين من {placement_compliance}% باتجاه 100%.",
+            f"بعد النقل سترتفع نسبة الصناديق الموجودة في اماكن مناسبة من {placement_compliance}% باتجاه 100%.",
             len(relocation_plan),
         )
     if critical_locations:
@@ -410,10 +403,10 @@ def _build_warehouse_intelligence(
         add_recommendation(
             "HIGH" if len(reorder_products) >= 3 else "MEDIUM",
             "المخزون",
-            "راجع طلبات الشراء",
-            f"{len(reorder_products)} منتج وصل الى نقطة اعادة الطلب او اقل منها.",
-            "ابدأ بمنتجات فئة A ثم راجع مدة التوريد وانشئ طلبات الشراء.",
-            "يقلل احتمال نفاد المخزون بناء على الخروج الفعلي.",
+            "جهز طلب شراء للمنتجات الناقصة",
+            f"{len(reorder_products)} منتج وصل للحد الذي يحتاج طلب شراء.",
+            "ابدأ بالمنتجات الاكثر خروجا ثم راجع مدة التوريد وانشئ طلبات الشراء.",
+            "يقلل احتمال نفاد المنتج وقت الحاجة.",
             len(reorder_products),
         )
     if distance_not_configured:
@@ -424,30 +417,6 @@ def _build_warehouse_intelligence(
             "كل الاماكن لها نفس ترتيب المسافة لذلك لا يمكن اختيار الاقرب فعليا.",
             "اجعل الرقم 1 لاقرب مكان ثم زد الرقم كلما بعد المكان.",
             "يسمح للنظام باختيار مسارات اقصر فعلا.",
-        )
-    if strategy == "ABC_SLOTTING" and missing_abc_coverage:
-        add_recommendation(
-            "HIGH",
-            "ABC",
-            "اكمل تغطية اماكن ABC",
-            f"لا يوجد مكان نشط يقبل الفئات: {', '.join(missing_abc_coverage)}.",
-            "حدث قواعد الاماكن حتى يكون لكل فئة A و B و C مكان واحد مناسب على الاقل.",
-            "يمنع التسكين البديل الذي يضعف تحسين ABC.",
-            len(missing_abc_coverage),
-        )
-    if (
-        utilization < 20
-        and len(empty_locations) >= 2
-        and float(sum(item.get("used", 0) or 0 for item in location_analytics)) > 0
-    ):
-        add_recommendation(
-            "LOW",
-            "المساحة",
-            "اجمع المخزون قليل الحركة",
-            f"{len(empty_locations)} مكان فارغ بينما استخدام المخزن {utilization}% فقط.",
-            "اجمع المنتجات البطيئة في اماكن اقل واترك الباقي لفترات الضغط.",
-            "يسهل الجرد ويقلل الحركة غير الضرورية.",
-            len(empty_locations),
         )
     if not recommendations:
         add_recommendation(

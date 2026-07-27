@@ -144,6 +144,7 @@ const responses = {
                     name: "Test item",
                     abc_class: "A",
                     available: 8,
+                    shipped_30d: 8,
                     reorder_point: 2,
                     reorder_now: false,
                 },
@@ -276,16 +277,21 @@ async function run() {
         }
         if (parsed.pathname === "/api/locations" && method === "POST") {
             const body = JSON.parse(options.body);
-            responses["/api/locations"].locations.push({
+            const existingIndex = responses["/api/locations"].locations.findIndex(
+                (item) => item.location_id === body.location_id,
+            );
+            const savedLocation = {
+                ...(existingIndex >= 0 ? responses["/api/locations"].locations[existingIndex] : {}),
                 ...body,
-                current_units: 0,
-            });
+                current_units: existingIndex >= 0
+                    ? responses["/api/locations"].locations[existingIndex].current_units
+                    : 0,
+            };
+            if (existingIndex >= 0) responses["/api/locations"].locations[existingIndex] = savedLocation;
+            else responses["/api/locations"].locations.push(savedLocation);
             return jsonResponse({
                 status: "success",
-                location: {
-                    ...body,
-                    current_units: 0,
-                },
+                location: savedLocation,
             }, 201);
         }
         const payload = responses[parsed.pathname];
@@ -333,13 +339,31 @@ async function run() {
     assert.equal(window.document.querySelector("#analytics-space").textContent, "٨%");
     assert.equal(
         window.document.querySelector("#analytics-space-detail").textContent,
-        "٨ قطعة مخزنة من سعة ١٠٠ قطعة",
+        "٨ قطعة من اجمالي سعة الاماكن المسجلة ١٠٠ قطعة",
     );
     assert.equal(window.document.querySelector("#analytics-placement-detail").textContent.includes("١ من ١"), true);
-    assert.equal(window.document.querySelector("#calculation-total-units").textContent, "٨ قطعة = ٨ مخزن");
+    assert.equal(window.document.querySelector("#calculation-total-units").textContent, "٨ قطعة = ٨ قطعة في اماكن التخزين");
     assert.equal(window.document.querySelector("#calculation-capacity").textContent, "٨ ÷ ١٠٠ = ٨%");
-    assert.equal(window.document.querySelector("#intelligence-score").textContent, "٩١");
-    assert.match(window.document.querySelector("#strategy-insight-title").textContent, /التسكين/);
+    assert.equal(window.document.querySelector("#intelligence-score"), null);
+    assert.equal(window.document.querySelector(".analytics-details"), null);
+    assert.equal(window.document.querySelectorAll("#traffic-guidance-list .traffic-guidance-card").length, 1);
+    assert.match(window.document.querySelector("#traffic-guidance-list").textContent, /Test item.*٨ قطعة/);
+    window.document.querySelector("#locations-table-body button").click();
+    assert.equal(window.document.querySelector("#location-name").value, "Aisle A / Rack 1");
+    assert.equal(window.document.querySelector("#location-capacity").value, "100");
+    assert.equal(window.document.querySelector("#save-location").textContent, "حفظ التعديلات");
+    window.document.querySelector("#location-capacity").value = "120";
+    window.document.querySelector("#location-form").dispatchEvent(
+        new window.Event("submit", { bubbles: true, cancelable: true }),
+    );
+    await waitForUi(60);
+    assert.equal(window.document.querySelector("#location-id").value, "");
+    const locationSave = fetchCalls.findLast(
+        (call) => call.pathname === "/api/locations" && call.method === "POST",
+    );
+    assert.equal(JSON.parse(locationSave.body).location_id, "LOC-A-1");
+    assert.equal(JSON.parse(locationSave.body).capacity_units, 120);
+    assert.match(window.document.querySelector("#locations-table-body").textContent, /٨ من ١٢٠ قطعة/);
     assert.equal(window.document.querySelectorAll("#recommendations-list .recommendation-card").length, 1);
     assert.equal(window.document.querySelectorAll(".report-actions a").length, 2);
     assert.equal(window.document.querySelectorAll("#stock-units-table-body tr").length, 1);
@@ -348,7 +372,28 @@ async function run() {
     assert.equal(window.document.querySelector("[data-access-key]"), null);
     assert.equal(/[\u0600-\u06ff]/.test(window.document.body.textContent), true);
     assert.equal(window.document.querySelector("#analytics-abc-summary"), null);
+    assert.equal(window.document.querySelector("#analytics-location-map"), null);
+    assert.match(window.document.querySelector("#products-table-body").textContent, /حركة عالية/);
+    assert.ok(
+        window.document.querySelector("#analytics-placement")
+            .closest(".analytics-card")
+            .classList.contains("status-good"),
+    );
     assert.equal(window.document.querySelectorAll(".language-selector").length, 2);
+
+    responses["/api/dashboard"].analytics.intelligence.placement_compliance_pct = 0;
+    responses["/api/dashboard"].analytics.intelligence.compliant_box_count = 0;
+    window.document.querySelector("#refresh-all").click();
+    await waitForUi(60);
+    assert.ok(
+        window.document.querySelector("#analytics-placement")
+            .closest(".analytics-card")
+            .classList.contains("status-danger"),
+    );
+    responses["/api/dashboard"].analytics.intelligence.placement_compliance_pct = 100;
+    responses["/api/dashboard"].analytics.intelligence.compliant_box_count = 1;
+    window.document.querySelector("#refresh-all").click();
+    await waitForUi(60);
 
     const languageSelector = window.document.querySelector(".language-selector");
     languageSelector.value = "en";
@@ -357,9 +402,7 @@ async function run() {
     assert.equal(window.document.documentElement.lang, "en");
     assert.equal(window.document.documentElement.dir, "ltr");
     assert.match(window.document.querySelector(".main-nav").textContent, /Home/);
-    assert.match(window.document.querySelector("#strategy-insight-title").textContent, /Movement-based/);
-    assert.equal(/[\u0600-\u06ff]/.test(window.document.querySelector("#strategy-insight-text").textContent), false);
-    assert.equal(/[\u0600-\u06ff]/.test(window.document.querySelector("#settings-impact-note").textContent), false);
+    assert.equal(/[\u0600-\u06ff]/.test(window.document.querySelector("#traffic-guidance-list").textContent), false);
     assert.equal(
         /[\u0600-\u06ff]/.test(window.document.querySelector("#recommendations-list").textContent),
         false,

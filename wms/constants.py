@@ -178,3 +178,13 @@ for _location in DEFAULT_LOCATIONS:
     _location.setdefault("current_weight", 0)
     _location.setdefault("capacity_volume", 0)
     _location.setdefault("current_volume", 0)
+
+# Only operational areas are created automatically in Firebase. Storage
+# locations must describe the user's real warehouse, so sample A/B/C racks are
+# kept for the in-memory demo and tests but are no longer written after a fresh
+# Firebase setup or reset.
+SYSTEM_LOCATIONS = [
+    location
+    for location in DEFAULT_LOCATIONS
+    if location.get("location_type") != "STORAGE"
+]
