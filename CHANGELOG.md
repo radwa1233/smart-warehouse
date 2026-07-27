@@ -1,5 +1,13 @@
 # Changelog
 
+## v20 - Complete bilingual UI and location inventory
+
+- Completed Arabic/English translation for live analytics and recommendations.
+- Removed the fast/slow product panel from the dashboard.
+- Added a location-first inventory view with product, box, and unit totals.
+- Removed the technical first-setup note from the login screen.
+- Kept editable box purchase and selling prices with historical price snapshots.
+
 ## v18 - Arabic finance and inventory history
 
 - Added purchase and selling prices per box with automatic per-unit calculations.

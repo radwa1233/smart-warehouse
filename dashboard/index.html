@@ -44,7 +44,6 @@
                 <button id="login-button" class="button button-primary full-width" type="submit">تسجيل الدخول</button>
                 <div id="login-result" class="result-box hidden" aria-live="polite"></div>
             </form>
-            <p class="login-help">في اول اعداد يتم حفظ بيانات المدير خارج ملفات المشروع في مكان آمن</p>
             <div class="support-links login-support" aria-label="ارقام الدعم">
                 <strong>محتاج مساعدة؟</strong>
                 <a href="tel:+201011700521">+20 10 11700521</a>
@@ -508,6 +507,37 @@
                     </form>
                 </article>
             </div>
+
+            <article class="panel location-inventory-panel">
+                <div class="panel-heading location-inventory-heading">
+                    <div>
+                        <p class="eyebrow">المخزون حسب المكان</p>
+                        <h2>موجود ايه في كل مكان؟</h2>
+                        <p class="panel-copy">اختار مكانا لتعرف المنتجات الموجودة فيه وعدد الصناديق والقطع</p>
+                    </div>
+                    <label class="field location-filter-field">
+                        <span>مكان التخزين</span>
+                        <select id="inventory-location-filter">
+                            <option value="">كل اماكن التخزين</option>
+                        </select>
+                    </label>
+                </div>
+                <div id="inventory-location-summary" class="location-stock-summary">لا يوجد مخزون في الاماكن حاليا</div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>المكان</th>
+                                <th>كود المنتج</th>
+                                <th>اسم المنتج</th>
+                                <th>عدد الصناديق</th>
+                                <th>اجمالي القطع</th>
+                            </tr>
+                        </thead>
+                        <tbody id="inventory-by-location-body"></tbody>
+                    </table>
+                </div>
+            </article>
 
             <article class="panel">
                 <div class="panel-heading">

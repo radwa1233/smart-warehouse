@@ -113,8 +113,7 @@ function byId(id) {
 }
 
 function setText(id, value) {
-    const text = value === null || value === undefined ? "" : String(value);
-    byId(id).textContent = window.WMSI18n?.translate(text) || text;
+    byId(id).textContent = value === null || value === undefined ? "" : String(value);
 }
 
 function number(value) {
@@ -781,6 +780,99 @@ function renderInventory() {
             ),
         );
     }
+    renderInventoryByLocation();
+}
+
+function updateInventoryLocationOptions() {
+    const select = byId("inventory-location-filter");
+    const current = select.value;
+    const allOption = document.createElement("option");
+    allOption.value = "";
+    allOption.textContent = "كل اماكن التخزين";
+    const locationIdsWithStock = new Set(
+        state.stockUnits
+            .filter((unit) => Number(unit.quantity || 0) > 0 && !["SHIPPED", "EMPTY"].includes(unit.status))
+            .map((unit) => unit.location_id)
+            .filter(Boolean),
+    );
+    const knownLocations = new Map(state.locations.map((location) => [location.location_id, location]));
+    const locationIds = new Set([
+        ...state.locations
+            .filter((location) => location.active !== false)
+            .map((location) => location.location_id),
+        ...locationIdsWithStock,
+    ]);
+    const options = [...locationIds]
+        .sort()
+        .map((locationId) => {
+            const location = knownLocations.get(locationId);
+            const option = document.createElement("option");
+            option.value = locationId;
+            option.textContent = location
+                ? `${location.location_id} — ${location.name}`
+                : locationId;
+            return option;
+        });
+    select.replaceChildren(allOption, ...options);
+    if (current && locationIds.has(current)) select.value = current;
+}
+
+function renderInventoryByLocation() {
+    const selectedLocation = byId("inventory-location-filter").value;
+    const productNames = new Map(state.products.map((product) => [product.sku, product.name]));
+    const locationNames = new Map(
+        state.locations.map((location) => [
+            location.location_id,
+            `${location.location_id} — ${location.name}`,
+        ]),
+    );
+    const grouped = new Map();
+    state.stockUnits
+        .filter((unit) => (
+            Number(unit.quantity || 0) > 0
+            && !["SHIPPED", "EMPTY"].includes(unit.status)
+            && (!selectedLocation || unit.location_id === selectedLocation)
+        ))
+        .forEach((unit) => {
+            const locationId = unit.location_id || "UNASSIGNED";
+            const key = `${locationId}\u0000${unit.sku}`;
+            const current = grouped.get(key) || {
+                locationId,
+                sku: unit.sku,
+                boxes: 0,
+                quantity: 0,
+            };
+            current.boxes += 1;
+            current.quantity += Number(unit.quantity || 0);
+            grouped.set(key, current);
+        });
+
+    const rows = [...grouped.values()].sort((a, b) => (
+        a.locationId.localeCompare(b.locationId) || a.sku.localeCompare(b.sku)
+    ));
+    const tbody = byId("inventory-by-location-body");
+    if (!rows.length) {
+        emptyTable(tbody, 5, selectedLocation ? "لا يوجد مخزون في هذا المكان" : "لا يوجد مخزون في الاماكن حاليا");
+    } else {
+        tbody.replaceChildren(
+            ...rows.map((row) => tableRow([
+                locationNames.get(row.locationId) || row.locationId,
+                row.sku,
+                productNames.get(row.sku) || row.sku,
+                number(row.boxes),
+                number(row.quantity),
+            ])),
+        );
+    }
+    const totalBoxes = rows.reduce((total, row) => total + row.boxes, 0);
+    const totalUnits = rows.reduce((total, row) => total + row.quantity, 0);
+    const productCount = new Set(rows.map((row) => row.sku)).size;
+    setText(
+        "inventory-location-summary",
+        rows.length
+            ? `${number(productCount)} منتج · ${number(totalBoxes)} صندوق · ${number(totalUnits)} قطعة`
+            : (selectedLocation ? "لا يوجد مخزون في هذا المكان" : "لا يوجد مخزون في الاماكن حاليا"),
+    );
 }
 
 function updateQrProducts() {
@@ -822,6 +914,7 @@ async function loadAll() {
         state.locations = locations.locations || [];
         state.stockUnits = stockUnits.stock_units || [];
         state.inventoryHistory = history.inventory_history || [];
+        updateInventoryLocationOptions();
         renderDashboard(dashboard);
         renderProducts();
         renderLocations();
@@ -1492,6 +1585,7 @@ function registerEvents() {
     byId("product-purchase-price-per-box").addEventListener("input", updateProductPricePreview);
     byId("product-selling-price-per-box").addEventListener("input", updateProductPricePreview);
     byId("inventory-search").addEventListener("input", renderInventory);
+    byId("inventory-location-filter").addEventListener("change", renderInventoryByLocation);
     byId("settings-form").addEventListener("submit", saveSettings);
     byId("location-form").addEventListener("submit", saveLocation);
     document.querySelectorAll('input[name="layout_type"]').forEach((input) => {

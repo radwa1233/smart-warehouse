@@ -884,6 +884,16 @@ tbody tr:hover { background: #fbfcfe; }
 }
 .location-form .button { width: 100%; }
 .location-table { margin-top: 20px; }
+.location-inventory-heading { align-items: end; }
+.location-filter-field { width: min(360px, 100%); }
+.location-stock-summary {
+    margin: 0 0 16px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--soft-blue);
+    color: var(--primary-dark);
+    font-weight: 800;
+}
 .users-layout { align-items: start; }
 .support-footer {
     display: flex;

@@ -112,17 +112,17 @@ const responses = {
                 critical_location_count: 0,
                 crowded_location_count: 0,
                 receiving_units: 0,
-                strategy_title: "Movement-based slotting is active",
-                strategy_description: "Fast-moving products are kept closer.",
-                settings_impact_message: "The analysis was recalculated for the current settings.",
+                strategy_title: "التسكين حسب حركة المنتج يعمل حاليا",
+                strategy_description: "حركة الخروج تحدد فئات A و B و C ثم توضع المنتجات الاسرع في اماكن اقرب وهناك ٠ صندوق يحتاج اعادة ترتيب",
+                settings_impact_message: "تم اعادة حساب التحليل حسب الاعدادات الحالية والصناديق الموجودة ستبقى في اماكنها حتى ينقلها شخص او جهاز متصل بينما كل عمليات الدخول الجديدة ستستخدم الطريقة الجديدة فورا",
                 recommendations: [
                     {
                         priority: "LOW",
-                        category: "Control",
-                        title: "Maintain the current warehouse setup",
-                        detail: "No critical issue was detected.",
-                        action: "Review the dashboard after major inbound batches.",
-                        impact: "Keeps performance stable.",
+                        category: "المتابعة",
+                        title: "حافظ على اعداد المخزن الحالي",
+                        detail: "لم تظهر مشكلة حرجة في التسكين او السعة او اعادة الطلب.",
+                        action: "راجع هذه الشاشة بعد كل توريد كبير او تغيير في الاعدادات.",
+                        impact: "يحافظ على استقرار الاداء مع زيادة الحركة.",
                     },
                 ],
                 relocation_plan: [],
@@ -339,7 +339,7 @@ async function run() {
     assert.equal(window.document.querySelector("#calculation-total-units").textContent, "٨ قطعة = ٨ مخزن");
     assert.equal(window.document.querySelector("#calculation-capacity").textContent, "٨ ÷ ١٠٠ = ٨%");
     assert.equal(window.document.querySelector("#intelligence-score").textContent, "٩١");
-    assert.match(window.document.querySelector("#strategy-insight-title").textContent, /Movement-based/);
+    assert.match(window.document.querySelector("#strategy-insight-title").textContent, /التسكين/);
     assert.equal(window.document.querySelectorAll("#recommendations-list .recommendation-card").length, 1);
     assert.equal(window.document.querySelectorAll(".report-actions a").length, 2);
     assert.equal(window.document.querySelectorAll("#stock-units-table-body tr").length, 1);
@@ -357,11 +357,21 @@ async function run() {
     assert.equal(window.document.documentElement.lang, "en");
     assert.equal(window.document.documentElement.dir, "ltr");
     assert.match(window.document.querySelector(".main-nav").textContent, /Home/);
+    assert.match(window.document.querySelector("#strategy-insight-title").textContent, /Movement-based/);
+    assert.equal(/[\u0600-\u06ff]/.test(window.document.querySelector("#strategy-insight-text").textContent), false);
+    assert.equal(/[\u0600-\u06ff]/.test(window.document.querySelector("#settings-impact-note").textContent), false);
+    assert.equal(
+        /[\u0600-\u06ff]/.test(window.document.querySelector("#recommendations-list").textContent),
+        false,
+        window.document.querySelector("#recommendations-list").textContent,
+    );
     languageSelector.value = "ar";
     languageSelector.dispatchEvent(new window.Event("change", { bubbles: true }));
     await waitForUi();
     assert.equal(window.document.documentElement.lang, "ar");
     assert.equal(window.document.documentElement.dir, "rtl");
+    assert.equal(window.document.querySelectorAll("#inventory-by-location-body tr").length, 1);
+    assert.match(window.document.querySelector("#inventory-location-summary").textContent, /١ منتج.*١ صندوق.*٨ قطعة/);
 
     window.document.querySelector('[data-operation="IN"]').click();
     assert.ok(window.document.querySelector("#view-operations").classList.contains("active"));
