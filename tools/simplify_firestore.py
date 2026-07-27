@@ -2,9 +2,10 @@
 
 Dry-run is the default. Use --apply only after reviewing the displayed counts.
 The migration:
-1. groups generated product counters under system_generated;
+1. puts each product's current units in a clear inventory section;
 2. normalizes movement_type to IN, OUT, and RETRIEVE where applicable;
-3. preserves technical movement names in wms_movement_type.
+3. preserves technical movement names in wms_movement_type;
+4. groups box prices and financial effects in readable inventory history maps.
 """
 
 from __future__ import annotations
@@ -23,7 +24,9 @@ if str(PROJECT_ROOT) not in sys.path:
 from wms.repository import (
     FirestoreWarehouseRepository,
     create_repository_from_environment,
+    decode_inventory_history_document,
     decode_product_document,
+    encode_inventory_history_document,
     encode_product_document,
 )
 
@@ -85,9 +88,23 @@ def main() -> int:
         if any(movement.get(key) != value for key, value in update.items()):
             movement_changes.append((document.reference, update))
 
+    history_changes: list[tuple[object, dict]] = []
+    history_collection = repository.db.collection(
+        repository.COLLECTIONS["inventory_history"]
+    )
+    for document in history_collection.stream():
+        current = document.to_dict() or {}
+        current.setdefault("history_id", document.id)
+        simplified = encode_inventory_history_document(
+            decode_inventory_history_document(current) or {}
+        )
+        if current != simplified:
+            history_changes.append((document.reference, simplified))
+
     action = "Updating" if args.apply else "Would update"
     print(f"{action} {len(product_changes)} product document(s).")
     print(f"{action} {len(movement_changes)} movement document(s).")
+    print(f"{action} {len(history_changes)} inventory history document(s).")
     if not args.apply:
         print("Run again with --apply to write these changes.")
         return 0
@@ -98,6 +115,9 @@ def main() -> int:
     ] + [
         ("update", reference, payload)
         for reference, payload in movement_changes
+    ] + [
+        ("set", reference, payload)
+        for reference, payload in history_changes
     ]
     for start in range(0, len(operations), 400):
         batch = repository.db.batch()

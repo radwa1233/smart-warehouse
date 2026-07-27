@@ -1,5 +1,58 @@
 # Changelog
 
+## v28 - Reliable Firebase warehouse builder
+
+- Saves the warehouse definition and all generated storage locations through
+  one repository write flow, preventing a settings-only partial save.
+- Allows repeated everyday part names such as two different shelf sections
+  while keeping every generated location identity unique.
+- Reworded the custom warehouse builder around simple "address parts" instead
+  of technical levels and made its rows more compact on desktop and mobile.
+- Unexpected server errors now include a short reference number that can be
+  matched directly in Vercel Runtime Logs without exposing technical details
+  to warehouse users.
+- Added a Firebase batch-write regression test. The suite now contains 70
+  Python tests plus the frontend DOM workflow check.
+
+## v27 - Custom warehouse builder
+
+- Replaced the four fixed storage-layout choices with a warehouse builder whose level names and counts are defined by the user.
+- Supports up to eight custom levels such as building, floor, room, cold store, cabinet, shelf, or bin, and generates every resulting physical storage location in one save.
+- The generated location names are used consistently in Box In allocation, box relocation, inventory by location, product fixed locations, analytics, Firebase, CSV, and PDF reports.
+- Keeps manually added locations and safely retains any removed generated location that still contains stock; empty removed locations are hidden from future allocation.
+- Added an individual-location form for irregular warehouse sections that do not follow the main generated structure.
+- Added Arabic and English wording for the complete builder and expanded automated coverage to 68 Python tests plus the frontend DOM workflow check.
+
+## v26 - Layout-aware location names
+
+- Storage locations now follow the layout selected in Warehouse Settings everywhere in the interface.
+- Zone-only, floor-storage, aisle/rack/bin, and multi-level layouts each show only their relevant address parts.
+- Removed internal `LOC-...` identifiers from normal location lists while preserving them internally for safe tracking.
+- Updated box relocation, inventory, fixed product locations, location summaries, analytics, and reports together when the layout changes.
+
+## v25 - Cleaner warehouse wording
+
+- Removed the Firebase connection badge and all database or collection names from the user interface.
+- Removed technical implementation notes from products, box relocation, and inventory history.
+- Shortened operation, camera, analytics, and settings guidance in both Arabic and English.
+- Kept connection and storage checks running internally without exposing backend details to warehouse users.
+
+## v24 - Clear box relocation and location review
+
+- Added a scan-or-search box relocation action inside Inventory; it moves the whole box to a selected storage location without changing quantity, stock value, or profit.
+- Every relocation records its previous and new location, time, operator, and optional note as a readable `MOVE` history event.
+- Added a simple Home location review: boxes in real storage, boxes waiting in Receiving, boxes that differ from a fixed product location, and actual boxes/units per location.
+- Kept Box In, Box Out, and Retrieve as the only Home quick operations.
+
+## v23 - Instant language switch and readable Firebase inventory
+
+- Changed the stock KPI to show products close to running out, not products safely above the reorder point.
+- Arabic and English now switch immediately for live Firebase values, generated rows, numbers, and recommendations without a page refresh.
+- Warehouse settings now save even when old location addresses use a previous layout; existing locations keep their friendly names and can be edited later.
+- Product documents now expose a clear `inventory` map with units in the warehouse and units currently available.
+- Inventory history documents group box prices and financial effects into readable sections while remaining backward compatible with old documents.
+- The current box inventory table now shows purchase price, selling price, and profit per box.
+
 ## v22 - Human-friendly traffic and location setup
 
 - Replaced the technical score and strategy banner with live product-traffic guidance.

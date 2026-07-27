@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 LAYOUT_TYPES = {
+    "CUSTOM",
     "ZONE_ONLY",
     "AISLE_RACK_BIN",
     "AISLE_RACK_LEVEL_BIN",
@@ -61,6 +62,9 @@ DEFAULT_CONFIG = {
         "enforce_weight": False,
         "enforce_volume": False,
     },
+    # Physical location capacity is measured in boxes/containers. Product
+    # inventory quantities continue to be measured in pieces.
+    "capacity_accounting_mode": "BOXES_V1",
     "status": "ACTIVE",
     "config_version": 1,
 }

@@ -13,7 +13,7 @@ from .errors import DomainError
 
 
 def encode_product_document(product: dict) -> dict:
-    """Store a product as a small user section plus one generated system map."""
+    """Store user-entered fields plus a clear current-inventory summary."""
     document = {
         "sku": product["sku"],
         "name": product.get("name", product["sku"]),
@@ -22,6 +22,10 @@ def encode_product_document(product: dict) -> dict:
         "selling_price_per_box": product.get("selling_price_per_box", 0),
         "safety_stock": product.get("safety_stock", 0),
         "lead_time_days": int(product.get("lead_time_days", 7) or 7),
+        "inventory": {
+            "units_in_warehouse": product.get("on_hand", 0),
+            "units_available": product.get("available", 0),
+        },
     }
     fixed_location_id = str(product.get("fixed_location_id", "")).strip()
     if fixed_location_id:
@@ -33,10 +37,6 @@ def encode_product_document(product: dict) -> dict:
         "serials": {
             "last": int(product.get("last_container_serial", 0) or 0),
             "labels_generated": int(product.get("generated_label_count", 0) or 0),
-        },
-        "stock": {
-            "on_hand": product.get("on_hand", 0),
-            "available": product.get("available", 0),
         },
         "activity": {
             "movements": int(product.get("movement_count", 0) or 0),
@@ -64,11 +64,22 @@ def decode_product_document(document: dict | None) -> dict | None:
     if document is None:
         return None
     product = copy.deepcopy(document)
+    inventory = product.pop("inventory", {})
     system_generated = product.pop("system_generated", None)
     if not isinstance(system_generated, dict):
+        if isinstance(inventory, dict):
+            product["on_hand"] = inventory.get(
+                "units_in_warehouse",
+                product.get("on_hand", 0),
+            )
+            product["available"] = inventory.get(
+                "units_available",
+                product.get("available", 0),
+            )
         return product
 
     serials = system_generated.get("serials", {})
+    # "stock" is kept as a read fallback for documents written by v21 and older.
     stock = system_generated.get("stock", {})
     activity = system_generated.get("activity", {})
     physical = system_generated.get("physical", {})
@@ -80,8 +91,14 @@ def decode_product_document(document: dict | None) -> dict | None:
             "tracking_type": system_generated.get("tracking_type", "CONTAINER"),
             "last_container_serial": int(serials.get("last", 0) or 0),
             "generated_label_count": int(serials.get("labels_generated", 0) or 0),
-            "on_hand": stock.get("on_hand", 0),
-            "available": stock.get("available", 0),
+            "on_hand": inventory.get(
+                "units_in_warehouse",
+                stock.get("on_hand", 0),
+            ),
+            "available": inventory.get(
+                "units_available",
+                stock.get("available", 0),
+            ),
             "movement_count": int(activity.get("movements", 0) or 0),
             "outbound_movement_count": int(activity.get("outbound_movements", 0) or 0),
             "outbound_units_total": activity.get("outbound_units", 0),
@@ -93,6 +110,101 @@ def decode_product_document(document: dict | None) -> dict | None:
         }
     )
     return product
+
+
+def encode_inventory_history_document(history: dict) -> dict:
+    """Group one box operation into small, readable Firestore sections."""
+    purchase_price = history.get("purchase_price_per_box", 0)
+    selling_price = history.get("selling_price_per_box", 0)
+    history_id = str(
+        history.get("history_id") or history.get("event_id") or ""
+    ).strip()
+    if not history_id:
+        raise ValueError("inventory history requires history_id or event_id")
+    document = {
+        "history_id": history_id,
+        "operation_type": history.get("operation_type", ""),
+        "sku": history.get("sku", ""),
+        "box_id": history.get("unit_id", ""),
+        "quantity": history.get("quantity", 0),
+        "balance_after": history.get("balance_after", 0),
+        "box_snapshot": {
+            "box_count": history.get("box_count", 0),
+            "units_per_box": history.get("units_per_box", 1),
+            "purchase_price": purchase_price,
+            "selling_price": selling_price,
+            "profit_per_box": float(selling_price or 0) - float(purchase_price or 0),
+            "margin_percent": history.get("margin_percent", 0),
+        },
+        "financial_effect": {
+            "inventory_value": history.get("inventory_value_effect", 0),
+            "sales": history.get("sales_effect", 0),
+            "cost": history.get("cost_effect", 0),
+            "profit": history.get("profit_effect", 0),
+        },
+        "occurred_at": history.get("occurred_at", ""),
+    }
+    locations = {
+        "from": history.get("from_location_id"),
+        "to": history.get("to_location_id"),
+    }
+    if any(value for value in locations.values()):
+        document["locations"] = locations
+    operator_id = str(history.get("operator_id", "")).strip()
+    reason = str(history.get("reason", "")).strip()
+    if operator_id:
+        document["operator_id"] = operator_id
+    if reason:
+        document["reason"] = reason
+    return document
+
+
+def decode_inventory_history_document(document: dict | None) -> dict | None:
+    """Read the readable history schema and legacy flat history documents."""
+    if document is None:
+        return None
+    history = copy.deepcopy(document)
+    snapshot = history.pop("box_snapshot", None)
+    financial = history.pop("financial_effect", None)
+    locations = history.pop("locations", None)
+    if not isinstance(snapshot, dict):
+        return history
+
+    history_id = history.get("history_id", history.get("event_id", ""))
+    operation_type = history.get("operation_type", "")
+    quantity = history.get("quantity", 0)
+    purchase_price = snapshot.get("purchase_price", 0)
+    selling_price = snapshot.get("selling_price", 0)
+    units_per_box = max(1, int(snapshot.get("units_per_box", 1) or 1))
+    financial = financial if isinstance(financial, dict) else {}
+    locations = locations if isinstance(locations, dict) else {}
+    history.update(
+        {
+            "history_id": history_id,
+            "event_id": history_id,
+            "unit_id": history.pop("box_id", ""),
+            "box_count": snapshot.get("box_count", 0),
+            "units_per_box": units_per_box,
+            "purchase_price_per_box": purchase_price,
+            "selling_price_per_box": selling_price,
+            "purchase_price_per_unit": float(purchase_price or 0) / units_per_box,
+            "selling_price_per_unit": float(selling_price or 0) / units_per_box,
+            "margin_percent": snapshot.get("margin_percent", 0),
+            "inventory_value_effect": financial.get("inventory_value", 0),
+            "sales_effect": financial.get("sales", 0),
+            "cost_effect": financial.get("cost", 0),
+            "profit_effect": financial.get("profit", 0),
+            "from_location_id": locations.get("from"),
+            "to_location_id": locations.get("to"),
+            "in_quantity": quantity if operation_type == "IN" else 0,
+            "out_quantity": quantity if operation_type == "OUT" else 0,
+            "retrieved_quantity": quantity if operation_type == "RETRIEVE" else 0,
+            "operator_id": history.get("operator_id", ""),
+            "reason": history.get("reason", ""),
+            "created_at": history.get("occurred_at", ""),
+        }
+    )
+    return history
 
 
 class WarehouseRepository(Protocol):
@@ -110,6 +222,8 @@ class WarehouseRepository(Protocol):
     def list_locations(self) -> list[dict]: ...
     def get_location(self, location_id: str) -> dict | None: ...
     def save_location(self, location: dict) -> dict: ...
+    def save_locations(self, locations: list[dict]) -> list[dict]: ...
+    def save_config_and_locations(self, config: dict, locations: list[dict]) -> dict: ...
     def list_stock_units(self) -> list[dict]: ...
     def get_stock_unit(self, unit_id: str) -> dict | None: ...
     def process_movement(self, command: dict) -> dict: ...
@@ -120,6 +234,7 @@ class WarehouseRepository(Protocol):
         config: dict,
         product_updates: list[dict],
         tasks: list[dict],
+        location_updates: list[dict] | None = None,
     ) -> dict: ...
     def list_reallocation_tasks(self, status: str | None = None) -> list[dict]: ...
     def get_reallocation_task(self, task_id: str) -> dict | None: ...
@@ -253,6 +368,20 @@ class InMemoryWarehouseRepository:
             self.locations[location["location_id"]] = copy.deepcopy(location)
             return copy.deepcopy(location)
 
+    def save_locations(self, locations: list[dict]) -> list[dict]:
+        with self._lock:
+            for location in locations:
+                self.locations[location["location_id"]] = copy.deepcopy(location)
+            return copy.deepcopy(locations)
+
+    def save_config_and_locations(self, config: dict, locations: list[dict]) -> dict:
+        """Persist a small configuration migration without touching tasks."""
+        with self._lock:
+            for location in locations:
+                self.locations[location["location_id"]] = copy.deepcopy(location)
+            self.config = copy.deepcopy(config)
+            return copy.deepcopy(self.config)
+
     def list_stock_units(self) -> list[dict]:
         with self._lock:
             return sorted(
@@ -349,6 +478,7 @@ class InMemoryWarehouseRepository:
         config: dict,
         product_updates: list[dict],
         tasks: list[dict],
+        location_updates: list[dict] | None = None,
     ) -> dict:
         with self._lock:
             for task in self.tasks.values():
@@ -359,6 +489,8 @@ class InMemoryWarehouseRepository:
                 self.products[product["sku"]] = copy.deepcopy(product)
             for task in tasks:
                 self.tasks[task["task_id"]] = copy.deepcopy(task)
+            for location in location_updates or []:
+                self.locations[location["location_id"]] = copy.deepcopy(location)
             self.config = copy.deepcopy(config)
             return copy.deepcopy(self.config)
 
@@ -559,6 +691,32 @@ class FirestoreWarehouseRepository:
         self.db.collection(self.COLLECTIONS["locations"]).document(location["location_id"]).set(location)
         return location
 
+    def save_locations(self, locations: list[dict]) -> list[dict]:
+        collection = self.db.collection(self.COLLECTIONS["locations"])
+        self._commit_operations(
+            [
+                ("set", collection.document(location["location_id"]), location)
+                for location in locations
+            ]
+        )
+        return locations
+
+    def save_config_and_locations(self, config: dict, locations: list[dict]) -> dict:
+        """Atomically batch a one-time configuration/location migration.
+
+        Unlike save_configuration(), this intentionally leaves reallocation
+        tasks untouched.
+        """
+        operations: list[tuple[str, object, dict]] = []
+        collection = self.db.collection(self.COLLECTIONS["locations"])
+        for location in locations:
+            operations.append(
+                ("set", collection.document(location["location_id"]), location)
+            )
+        operations.append(("set", self._config_ref(), config))
+        self._commit_operations(operations)
+        return config
+
     def list_stock_units(self) -> list[dict]:
         return sorted(
             (doc.to_dict() for doc in self.db.collection(self.COLLECTIONS["stock_units"]).stream()),
@@ -650,7 +808,7 @@ class FirestoreWarehouseRepository:
                     db.collection(collections["inventory_history"]).document(
                         history["history_id"]
                     ),
-                    history,
+                    encode_inventory_history_document(history),
                 )
             return {
                 "movement": plan["movement"],
@@ -670,7 +828,10 @@ class FirestoreWarehouseRepository:
                 "occurred_at",
                 direction=self.firestore.Query.DESCENDING,
             ).limit(size)
-            return [doc.to_dict() for doc in query.stream()]
+            return [
+                decode_inventory_history_document(doc.to_dict())
+                for doc in query.stream()
+            ]
         except Exception as exc:  # noqa: BLE001 - Firestore client versions expose different query exceptions.
             logger = logging.getLogger("smart_warehouse")
             message = str(exc).lower()
@@ -710,7 +871,10 @@ class FirestoreWarehouseRepository:
             if not is_missing_index:
                 raise
             return sorted(
-                (doc.to_dict() for doc in collection.stream()),
+                (
+                    decode_inventory_history_document(doc.to_dict())
+                    for doc in collection.stream()
+                ),
                 key=lambda item: item.get("occurred_at", ""),
                 reverse=True,
             )[:size]
@@ -730,6 +894,7 @@ class FirestoreWarehouseRepository:
         config: dict,
         product_updates: list[dict],
         tasks: list[dict],
+        location_updates: list[dict] | None = None,
     ) -> dict:
         operations: list[tuple[str, object, dict]] = []
         pending_query = (
@@ -759,6 +924,15 @@ class FirestoreWarehouseRepository:
                     "set",
                     self.db.collection(self.COLLECTIONS["tasks"]).document(task["task_id"]),
                     task,
+                )
+            )
+        location_collection = self.db.collection(self.COLLECTIONS["locations"])
+        for location in location_updates or []:
+            operations.append(
+                (
+                    "set",
+                    location_collection.document(location["location_id"]),
+                    location,
                 )
             )
         operations.append(("set", self._config_ref(), config))

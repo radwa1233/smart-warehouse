@@ -309,6 +309,38 @@ class WarehouseApiTests(unittest.TestCase):
         self.assertEqual(resolved.status_code, 200)
         self.assertEqual(resolved.get_json()["entity"]["unit_id"], "BOX-API-1")
 
+    def test_box_relocation_api_changes_only_the_box_location(self) -> None:
+        self.create_product_and_receive()
+        putaway = self.client.post(
+            "/api/movements",
+            json={
+                "event_id": "API-RELOCATION-PUTAWAY",
+                "movement_type": "PUTAWAY",
+                "unit_id": "BOX-API-1",
+                "quantity": 5,
+                "to_location_id": "LOC-A01-R01-L01-B01",
+            },
+        )
+        self.assertEqual(putaway.status_code, 201)
+        response = self.client.post(
+            "/api/box-relocations",
+            json={
+                "operation_id": "API-RELOCATION-1",
+                "unit_id": "BOX-API-1",
+                "to_location_id": "LOC-B01-R01-L01-B01",
+                "reason": "Shelf reorganization",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertEqual(payload["movement"]["movement_type"], "MOVE")
+        self.assertEqual(payload["unit"]["location_id"], "LOC-B01-R01-L01-B01")
+        dashboard = self.client.get("/api/dashboard").get_json()
+        self.assertEqual(dashboard["stats"]["on_hand"], 5)
+        self.assertEqual(dashboard["stats"]["available"], 5)
+        history = self.client.get("/api/inventory-history").get_json()["inventory_history"]
+        self.assertIn("MOVE", {item["operation_type"] for item in history})
+
     def test_qr_batch_download_contains_unique_labels_and_manifest(self) -> None:
         product_response = self.client.post(
             "/api/products",
@@ -410,6 +442,38 @@ class WarehouseApiTests(unittest.TestCase):
         self.assertEqual(
             self.client.get("/api/settings").get_json()["allocation_strategy"],
             "NEAREST_AVAILABLE",
+        )
+
+    def test_settings_api_builds_custom_warehouse_locations(self) -> None:
+        response = self.client.post(
+            "/api/settings",
+            json={
+                "warehouse_name": "مخزن مرن",
+                "layout_type": "CUSTOM",
+                "allocation_strategy": "NEAREST_AVAILABLE",
+                "default_location_capacity": 75,
+                "location_structure": [
+                    {"label": "دور", "count": 2},
+                    {"label": "غرفة", "count": 2},
+                    {"label": "مكان", "count": 3},
+                ],
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertEqual(payload["location_generation"]["total"], 12)
+        locations = self.client.get("/api/locations").get_json()["locations"]
+        generated = [
+            location
+            for location in locations
+            if location.get("generated_by_structure") and location.get("active")
+        ]
+        self.assertEqual(len(generated), 12)
+        self.assertTrue(
+            any(
+                location["name"] == "دور 02 / غرفة 02 / مكان 03"
+                for location in generated
+            )
         )
 
     def test_mutation_requires_api_key_when_configured(self) -> None:

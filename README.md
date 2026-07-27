@@ -104,20 +104,23 @@ No location, SKU, serial, or quantity entry is required for Box In or Box Out. R
 ### Change warehouse setup
 
 1. Open **Warehouse Settings**.
-2. Choose how locations are named:
-   - Zones only
-   - Aisle / rack / bin
-   - Multi-level racking
-   - Floor storage
-3. Choose automatic placement:
+2. Build the warehouse using its real level names. Add as many levels as needed (up to eight), for example:
+   - `Building × 2`
+   - `Floor × 3`
+   - `Room × 4`
+   - `Shelf × 5`
+3. Enter the count for each level. The system previews the number of physical locations and creates every combination when the settings are saved.
+4. Enter the default unit capacity for each new location. Each generated location can be edited later with its own capacity and distance from the gate.
+5. Choose automatic placement:
    - Automatic and flexible
    - Nearest available
    - Movement-based ABC
    - Fixed product locations
-4. In **Create real storage locations**, enter each location's address, unit capacity, distance rank, and allowed ABC classes.
-5. Save the warehouse setup.
+6. Save the warehouse setup.
 
-The new setup applies to future operations immediately and the Warehouse Intelligence panel is recalculated as soon as the settings are saved. Existing boxes are not silently moved: the dashboard creates a proposed relocation plan when their current placement no longer matches the selected method. Existing QR labels are never rewritten. With fixed placement, the dedicated location is selected in the normal product form. If it is missing, invalid, or full, the received box remains safely in **Receiving** with a visible warning; the system never silently sends it to a different location.
+The builder is not limited to aisle/rack/bin. Its labels can match any warehouse, such as warehouse/room/cabinet, building/floor/cold store/shelf, or one single main storage area. For an irregular section, use the individual-location form below the builder and type its complete real name or path.
+
+The new setup is used by future Box In allocation, box relocation, inventory by location, fixed product locations, analytics, Firebase records, and downloadable reports. Existing boxes are not silently moved. A generated location removed from the layout is hidden only when it is empty; if it still contains stock, the system retains it until the box is moved. Existing QR labels are never rewritten.
 
 ## Allocation and analytics
 
@@ -173,13 +176,18 @@ $env:WMS_API_KEY="YOUR-PROTECTED-API-KEY"
 $env:WMS_EQUIPMENT_ID="ROBOT-01"
 ```
 
-Product documents keep only the fields staff configure at the top level. Automatic balances, QR serial counters, and ABC activity are grouped under one clearly named `system_generated` map. New Firestore movement documents use `IN`, `OUT`, and `RETRIEVE` in `movement_type`.
+Product documents keep the fields staff configure at the top level and expose a
+small `inventory` map with `units_in_warehouse` and `units_available`. QR serial
+counters and internal activity stay under `system_generated`. New Firestore
+movement documents use `IN`, `OUT`, and `RETRIEVE` in `movement_type`.
 
 Purchase and selling prices are entered per box. Every Box In snapshots those
 prices on the physical box, so changing a product price later does not rewrite
 old stock or profit history. A separate `inventory_history` collection stores
-only IN, OUT, and RETRIEVE business events with quantities, balance, operator,
-box prices, and financial effects.
+IN, OUT, RETRIEVE, and internal MOVE events. A Move changes a box location only;
+it never changes its quantity, stock value, sales, cost, or profit. Each document has a readable
+`box_snapshot` for the purchase/selling prices and a `financial_effect` section
+for sales, cost, and profit.
 
 Historical documents keep their old shape until migrated. The supplied tool simplifies products and movement names together. Preview first, then apply:
 
@@ -211,6 +219,7 @@ are reset; clean default settings and locations are then created.
 | GET | `/api/stock-units` | Current physical boxes |
 | GET/POST | `/api/movements` | Advanced explicit movement API |
 | POST | `/api/simple-operations` | Box In, Box Out, and Retrieve workflows |
+| POST | `/api/box-relocations` | Move a whole box to another storage location without changing stock |
 | POST | `/api/scan/resolve` | Resolve a signed QR or raw box ID |
 | POST | `/api/qr/batches` | Generate 1–5000 unique box labels |
 | GET | `/api/dashboard` | Dashboard data |
@@ -257,7 +266,7 @@ Then open `http://127.0.0.1:5000`. The default `memory` backend resets when the 
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The 58-test Python suite covers QR signature stability, batch serial uniqueness, fixed box quantities, price snapshots, profit history, empty-warehouse scoring, idempotency, strict fixed-location placement, capacity checks, settings-aware warehouse intelligence, safe Firebase reset behavior, PDF/CSV reports, Firebase-ready API behavior, production security, login and roles, operator audit history, settings changes, and the full Box In → Box Out → Retrieve workflow. A separate DOM test verifies login, administrator/operator views, user creation, locations, intelligence analytics, report downloads, the Arabic scan-first interface, and settings.
+The 63-test Python suite covers QR signature stability, batch serial uniqueness, fixed box quantities, price snapshots, profit history, internal box relocation, empty-warehouse scoring, idempotency, strict fixed-location placement, capacity checks, settings-aware warehouse intelligence, readable Firebase inventory schemas, safe Firebase reset behavior, PDF/CSV reports, Firebase-ready API behavior, production security, login and roles, operator audit history, settings persistence, and the full Box In → Box Out → Retrieve workflow. A separate DOM test verifies login, administrator/operator views, user creation, locations, intelligence analytics, box relocation, report downloads, immediate Arabic/English switching without a refresh, the scan-first interface, box pricing, and settings persistence.
 
 ## Legacy data
 

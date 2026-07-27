@@ -15,7 +15,7 @@
         "اللغة": "Language", "اختيار اللغة": "Choose language",
         "محتاج مساعدة؟": "Need help?", "ارقام الدعم": "Support numbers",
         "الذهاب للرئيسية": "Go to home", "جار الاتصال بالمخزن": "Connecting to warehouse", "جار الاتصال": "Connecting",
-        "مستخدم محلي": "Local user", "مدير": "Administrator", "عامل": "Operator", "تسجيل الخروج": "Sign out",
+        "مستخدم محلي": "Local user", "مدير المخزن": "Warehouse manager", "مدير": "Administrator", "عامل": "Operator", "تسجيل الخروج": "Sign out",
         "القائمة الرئيسية": "Main navigation", "الرئيسية": "Home", "المنتجات و QR": "Products & QR",
         "المخزون": "Inventory", "اعدادات المخزن": "Warehouse settings", "المستخدمون": "Users",
         "العمليات السريعة": "Quick operations", "↻ تحديث": "↻ Refresh", "تحديث بيانات المخزن": "Refresh warehouse data",
@@ -26,39 +26,50 @@
         "الصناديق داخل المخزن": "Boxes in warehouse", "عدد الصناديق الموجودة فعليا": "Boxes physically available",
         "المنتجات": "Products", "الاصناف المسجلة": "Registered SKUs",
         "تنبيهات المخزون": "Stock alerts", "منتجات تحتاج مراجعة الكمية": "Products that need a stock review",
+        "منتجات وصلت لنقطة اعادة الطلب": "Products have reached the reorder point",
+        "كل المنتجات كميتها كافية": "All products have sufficient stock",
         "ملخص المخزن": "Warehouse overview", "حالة المخزون والتخزين": "Stock and storage health",
         "عرض بسيط لما هو موجود وما يحتاج تدخل وما يجب تحسينه بعد ذلك": "A clear view of what is stored, what needs attention, and what to improve next.",
         "ترتيب عملي حسب حركة الخروج": "Practical placement based on Box Out activity",
         "ايه يتحط قريب من البوابة؟": "What should be kept near the gate?",
-        "النظام يراجع خروج اخر 30 يوم ويقترح اقرب مكان للمنتجات الاكثر حركة": "The system reviews the last 30 days of Box Out activity and recommends the nearest location for the busiest products.",
+        "حسب حركات الخروج خلال اخر 30 يوم": "Based on Box Out activity during the last 30 days.",
         "لسه مفيش حركات خروج كفاية بعد اول عمليات خروج هنقولك انهي منتجات تتحط قريب من البوابة": "There is not enough Box Out activity yet. After the first shipments, the system will show which products should be kept near the gate.",
         "تحميل CSV": "Download CSV", "تحميل تقرير PDF": "Download PDF report", "100 يعني افضل حالة": "100 means best condition",
         "لا توجد بيانات": "No data yet", "ممتاز": "Excellent", "جيد": "Good", "يحتاج متابعة": "Needs attention", "حرج": "Critical", "شكل التخزين —": "Storage layout —", "طريقة التوزيع —": "Placement method —",
-        "جار تحليل اعدادات المخزن": "Analysing warehouse settings", "النظام يراجع السعة وحركة المنتجات واماكن الصناديق الحالية": "The system is reviewing capacity, product movement, and current box locations.",
+        "جار تحميل بيانات المخزن": "Loading warehouse data.",
         "استخدام اماكن التخزين": "Storage capacity use", "الصناديق في اماكن مناسبة": "Boxes in suitable locations",
-        "المنتجات البعيدة عن النفاد": "Products safely above reorder level", "اهم شيء يحتاج تدخل": "Most important action",
+        "منتجات قربت تخلص": "Products close to running out", "اهم شيء يحتاج تدخل": "Most important action",
         "الوضع مستقر": "Everything is stable", "لا يوجد اجراء عاجل": "No urgent action is needed",
         "● اخضر يعني الوضع جيد": "● Green means good", "● اصفر يعني يحتاج متابعة": "● Yellow means review needed", "● احمر يعني يحتاج تدخل": "● Red means action needed",
         "لا توجد بيانات بعد": "No data yet", "سجل اول دخول ليبدأ التحليل": "Record the first Box In to start the analysis",
         "التحليل المالي": "Financial analysis", "قيمة المخزون والربح": "Inventory value and profit",
-        "الحساب مبني على سعر كل صندوق وقت دخوله حتى لا تتغير الحركات القديمة عند تعديل السعر": "Calculations use the price recorded when each box entered, so past movements do not change when prices are updated.",
+        "حسب سعر الصندوق وقت دخوله": "Based on the box price when it entered.",
         "تكلفة المخزون الحالي": "Current inventory cost", "قيمة البيع المتوقعة": "Expected sales value",
+        "قيمة شراء الصناديق الموجودة حاليا": "Purchase value of the boxes currently in stock",
+        "لو تم بيع المخزون الحالي بالسعر المسجل": "If the current stock is sold at the recorded price",
         "الربح المتوقع": "Expected profit", "الربح المسجل من الخروج": "Recorded profit from Box Out",
         "كيف يتم حساب هذه الارقام؟": "How are these figures calculated?", "اجمالي القطع": "Total units",
         "كل القطع الموجودة حاليا بما فيها منطقة الاستلام": "All current units, including the receiving area.",
+        "السعة المستخدمة": "Used capacity",
         "السعة هي مجموع سعات اماكن التخزين التي اضفتها في اعدادات المخزن وليست مساحة بالمتر": "Capacity is the total capacity of the storage locations added in Warehouse Settings; it is not floor area.",
         "تنبيه المخزون": "Stock alert", "الرصيد المتاح اقل من او يساوي نقطة اعادة الطلب": "Available stock is at or below the reorder point.",
+        "نقطة اعادة الطلب تساوي مخزون الامان زائد متوسط الخروج اليومي في مدة التوريد": "Reorder point equals safety stock plus average daily Box Out during the supplier lead time.",
+        "يقارن مكان الصندوق بطريقة التوزيع المختارة في اعدادات المخزن": "Compares the box location with the placement method selected in Warehouse Settings.",
         "المكان الصحيح": "Correct location", "خطة العمل": "Action plan", "ما الذي يحتاج تحسينه بعد ذلك؟": "What should be improved next?",
         "تفاصيل اضافية للمراجعة (اختياري)": "Additional review details (optional)", "استخدام اماكن التخزين": "Storage location use",
         "المكان": "Location", "المستخدم من السعة": "Used / capacity", "نسبة الاستخدام": "Utilization", "المسافة": "Distance",
         "تخطيط المنتجات": "Product planning", "المنتج": "Product", "المتاح": "Available", "نقطة اعادة الطلب": "Reorder point", "المطلوب": "Action",
         "احدث النشاطات": "Latest activity", "اخر العمليات": "Recent operations", "الحركة": "Operation", "الصندوق": "Box", "الكمية": "Quantity", "المستخدم": "User", "الوقت": "Time",
-        "العودة للرئيسية →": "← Back to home", "عملية موجهة": "Guided operation", "امسح QR الصندوق وسيتم تسجيل المنتج والكمية والمكان تلقائيا": "Scan the box QR. Product, quantity, and location will be recorded automatically.",
+        "العودة للرئيسية →": "← Back to home", "عملية موجهة": "Guided operation", "امسح كود الصندوق": "Scan the box code.",
+        "امسح كود الصندوق الموجود داخل المخزن": "Scan the code of a box inside the warehouse.",
+        "امسح صندوقا خرج من قبل واكتب سبب رجوعه ثم سجله كمرتجع": "Scan a previously shipped box, enter the return reason, then record it.",
         "دخول": "Box In", "خروج": "Box Out", "امسح الصندوق": "Scan box", "قارئ QR او كود الصندوق": "QR scanner or box code",
         "امسح الكود او اكتبه ثم اضغط Enter": "Scan the code or type it, then press Enter.", "قراءة الكود": "Read code",
-        "او استخدم كاميرا الجهاز وستعمل تلقائيا": "Or use this device camera; it starts automatically.", "تشغيل الكاميرا": "Start camera", "ايقاف": "Stop",
-        "تعمل بكاميرا الموبايل او قارئ USB او كتابة كود الصندوق يدويا": "Works with a phone camera, USB scanner, or manual box-code entry.",
-        "نتيجة القراءة": "Scan result", "في انتظار قراءة صندوق": "Waiting for a box scan", "بيانات الصندوق ستظهر هنا وتتم العملية تلقائيا": "Box details will appear here and the operation will be recorded automatically.",
+        "او استخدم الكاميرا": "Or use the camera.", "تشغيل الكاميرا": "Start camera", "ايقاف": "Stop",
+        "مكان التخزين بعد العملية": "Storage location after the operation", "اختر مكان التخزين": "Choose a storage location",
+        "كل صندوق يشغل مكانا واحدا مهما كان عدد القطع داخله.": "Each box uses one storage place regardless of the number of units inside it.",
+        "كاميرا الموبايل او قارئ USB او كتابة الكود": "Phone camera, USB scanner, or manual code entry.",
+        "نتيجة القراءة": "Scan result", "في انتظار قراءة صندوق": "Waiting for a box scan", "ستظهر بيانات الصندوق هنا": "Box details will appear here.",
         "تم التعرف على الصندوق": "Box identified", "الحالة الحالية": "Current status", "المكان الحالي": "Current location",
         "ما سبب المرتجع؟": "Why is this box being returned?", "مثال مرتجع عميل او رفض الاستلام": "Example: customer return or rejected delivery", "تسجيل المرتجع": "Record return",
         "اعداد مرة واحدة": "One-time setup", "المنتجات واكواد QR": "Products and QR labels",
@@ -66,32 +77,42 @@
         "بيانات المنتج": "Product details", "كود المنتج SKU": "Product SKU", "اسم المنتج": "Product name", "مثال مياه معدنية": "Example: Mineral Water", "مثال رف قطع السباكة": "Example: Plumbing parts shelf",
         "عدد القطع الثابت داخل كل صندوق": "Fixed units in each box", "سعر شراء الصندوق": "Box purchase price", "سعر بيع الصندوق": "Box selling price",
         "مخزون الامان": "Safety stock", "مدة التوريد بالايام": "Supplier lead time (days)", "مكان التخزين الثابت": "Fixed storage location", "بدون مكان ثابت": "No fixed location",
-        "يستخدم فقط مع نظام المكان الثابت والـQR يحتفظ بهوية الصندوق فقط لذلك يمكن تغيير المكان من Firebase بدون طباعة كود جديد": "Used only with fixed locations. The QR keeps the box identity only, so its location can change without printing a new code.",
         "حفظ المنتج": "Save product", "انشاء ملصقات الصناديق": "Generate box labels", "اختر المنتج": "Choose product", "اختر منتجا": "Choose a product",
         "عدد الصناديق واكواد QR": "Number of boxes and QR labels", "انشاء وتحميل": "Generate and download", "المنتجات المسجلة": "Registered products", "قائمة المنتجات": "Product list",
-        "قطع بالصندوق": "Units / box", "شراء الصندوق": "Box cost", "بيع الصندوق": "Box price", "الربح": "Profit", "الملصقات": "Labels", "الرصيد الحالي": "Current stock", "المكان الثابت": "Fixed location", "تعديل": "Edit", "تعديل السعر": "Edit prices", "حفظ التعديلات": "Save changes", "الغاء تعديل المنتج": "Cancel product edit",
+        "قطع بالصندوق": "Units / box", "شراء الصندوق": "Box cost", "بيع الصندوق": "Box price", "ربح الصندوق": "Box profit", "الربح": "Profit", "الملصقات": "Labels", "الرصيد الحالي": "Current stock", "المكان الثابت": "Fixed location", "تعديل": "Edit", "تعديل السعر": "Edit prices", "حفظ التعديلات": "Save changes", "الغاء تعديل المنتج": "Cancel product edit",
         "حركة المنتج": "Product activity", "حركة عالية": "High activity", "حركة متوسطة": "Medium activity", "حركة قليلة": "Low activity", "لسه مفيش خروج كفاية": "Not enough Box Out data yet",
         "كل صندوق وكميته وحالته ومكانه في شاشة واحدة": "Every box, its quantity, status, and location in one view.", "بحث في المخزون": "Search inventory", "ابحث بكود الصندوق او المنتج": "Search by box code or product",
         "المخزون حسب المكان": "Inventory by location", "موجود ايه في كل مكان؟": "What is stored in each location?", "اختار مكانا لتعرف المنتجات الموجودة فيه وعدد الصناديق والقطع": "Choose a location to see its products, box count, and total units.", "مكان التخزين": "Storage location", "كل اماكن التخزين": "All storage locations", "لا يوجد مخزون في الاماكن حاليا": "There is currently no stock in any location.", "لا يوجد مخزون في هذا المكان": "There is no stock in this location.", "كود المنتج": "Product SKU", "اجمالي القطع": "Total units", "عدد الصناديق": "Box count",
-        "الحالة": "Status", "سجل المخزون": "Inventory history", "كل ما دخل وخرج وارتجع": "Everything received, shipped, and returned", "الرصيد بعدها": "Balance after", "السبب": "Reason",
-        "اعداد بسيط": "Simple setup", "كيف يعمل مخزنك؟": "How does your warehouse work?", "اختر الوصف الاقرب لمخزنك وتغيير هذه الاعدادات لا يغير اي QR مطبوع": "Choose the closest description of your warehouse. Changing these settings never changes a printed QR.",
-        "جاهز": "Ready", "اسم المخزن": "Warehouse name", "الاسم الذي سيظهر اعلى النظام": "The name shown at the top of the system", "المخزن الرئيسي": "Main warehouse",
+        "الحالة": "Status", "إجراء": "Action", "نقل مكان": "Move location", "تغيير مكان صندوق": "Change a box location", "انقل الصندوق لمكان جديد": "Move the box to a new location", "QR او كود الصندوق": "QR or box code", "امسح الكود او اكتبه": "Scan or enter the code", "قراءة الصندوق": "Read box", "مكان الصندوق الحالي": "Current box location", "اقرأ الصندوق اولا": "Read a box first", "مكان التخزين الجديد": "New storage location", "اختر المكان الجديد": "Choose the new location", "ملاحظة النقل اختياري": "Move note (optional)", "مثال اعادة ترتيب الرف": "Example: shelf rearrangement", "تأكيد نقل الصندوق": "Confirm box move", "كل ما دخل وخرج وارتجع واتنقل": "Everything received, shipped, returned, and moved", "الرصيد بعدها": "Balance after", "السبب": "Reason",
+        "لا توجد عمليات مخزن حتى الآن": "No warehouse operations yet", "لا توجد حركات مخزون حتى الآن": "No inventory movements yet",
+        "متاح في المخزون": "Available in stock", "في منطقة الاستلام": "In Receiving", "جاهز للخروج": "Ready for Box Out",
+        "خارج المخزن": "Outside the warehouse", "مرتجع تحت المراجعة": "Return under review", "فارغ": "Empty",
+        "اعداد بسيط": "Simple setup", "كيف يعمل مخزنك؟": "How does your warehouse work?", "اختر طريقة ترتيب المخزن": "Choose how your warehouse is organised.",
+        "جاهز": "Ready", "اسم المخزن": "Warehouse name", "الاسم الظاهر اعلى الصفحة": "Name shown at the top of the page", "المخزن الرئيسي": "Main warehouse",
         "كيف تسمي اماكن التخزين؟": "How do you name storage locations?", "مناطق فقط": "Zones only", "مثال منطقة A ومنطقة B": "Example: Zone A and Zone B",
+        "صمم تقسيم مخزنك": "Build your warehouse layout", "اكتب مستويات التقسيم بالمسميات الموجودة عندك وحدد عدد كل مستوى": "Use your warehouse's own level names and enter how many of each you have.",
+        "مستويات المكان": "Location levels", "مثال منطقة ثم دور ثم غرفة ثم رف او اي تقسيم اخر والترتيب يبدأ من الاقرب للبوابة": "Example: zone, floor, room, and shelf — or any other structure. Numbering starts with the locations nearest to the gate.", "+ اضافة مستوى": "+ Add level",
+        "اسم المستوى": "Level name", "مثال منطقة او دور او رف": "Example: zone, floor, or shelf", "العدد": "Count", "حذف المستوى": "Remove level",
+        "المخزن متقسم ازاي؟": "Build your warehouse layout", "اكتب الاجزاء التي تستخدمها للوصول للصندوق بالترتيب وحدد عدد كل جزء": "Enter the parts of a location address in order, then say how many of each you have.",
+        "عنوان المكان بيتكون من ايه؟": "What makes up a location address?", "مثال ممر ثم رف ثم خانة ويمكنك استخدام اي اسم يناسب مخزنك": "Example: aisle, shelf, then bin. You can use any names that fit your warehouse.",
+        "+ اضافة جزء": "+ Add part", "اسم الجزء": "Part name", "مثال ممر او رف او خانة": "Example: aisle, shelf, or bin", "كام واحد؟": "How many?", "حذف": "Remove",
+        "سعة كل مكان جديد بالصناديق": "Box capacity of each new location", "يمكن تعديل سعة اي مكان بعد انشائه": "You can edit each location's capacity after it is created.",
         "ممر ورف وخانة": "Aisle, rack, and bin", "مثال ممر 1 ثم رف 2 ثم خانة 4": "Example: Aisle 1, Rack 2, Bin 4", "ارفف متعددة المستويات": "Multi-level racking", "ممر ورف ومستوى وخانة": "Aisle, rack, level, and bin", "تخزين ارضي": "Floor storage", "مناطق كبيرة بدون ارفف": "Large zones without racks",
-        "كيف يختار النظام مكان كل صندوق؟": "How should the system place each box?", "الاسهل": "Easiest", "تلقائي ومرن": "Automatic and flexible", "يختار مكانا مناسبا تلقائيا حسب السعة": "Automatically chooses a suitable location based on capacity.", "اقرب مكان متاح": "Nearest available", "يقلل وقت ومسافة الحركة": "Reduces travel time and distance", "حسب حركة البيع والخروج": "Based on sales and Box Out activity", "المنتجات التي تخرج اكثر تبقى اقرب للبوابة": "Products shipped more often stay closer to the gate.", "مكان ثابت لكل منتج": "Fixed product locations", "لكل منتج مكان تخزين مخصص": "Each product has a dedicated storage location",
-        "حفظ اعدادات المخزن": "Save warehouse settings", "الغاء التعديلات": "Cancel changes", "خريطة التخزين": "Storage map", "اماكن مخزنك الحقيقية": "Your actual warehouse locations", "اضف كل منطقة او رف مرة واحدة وحدد اقصى عدد قطع يشيله وقربه من البوابة": "Add each zone or shelf once, then enter its maximum unit capacity and how close it is to the gate.", "اسم المكان": "Location name", "المنطقة": "Zone", "الممر": "Aisle", "الرف": "Rack", "المستوى": "Level", "الخانة": "Bin", "اقصى عدد قطع يشيله المكان": "Maximum units this location can hold", "مثال 100 يعني ان المكان كله يشيل 100 قطعة": "Example: 100 means this entire location can hold 100 units.", "ترتيب قرب المكان من البوابة": "Location order from the gate", "1 هو الاقرب وكلما زاد الرقم كان المكان ابعد": "1 is the nearest; larger numbers mean farther away.", "حفظ المكان": "Save location", "الغاء التعديل": "Cancel editing", "قربه من البوابة": "Distance from gate",
-        "النظام لا يعرف شكل باقي المخزن وحده كل مكان يظهر هنا هو مكان تمت اضافته في هذه الصفحة ولو وجدت اماكن A او B او C فهي عينات من النسخة القديمة ويمكنك تغييرها من زر تعديل": "The system cannot know the rest of the warehouse automatically. Every location shown here was added on this page. If you see A, B, or C locations, they are samples from the older version and can be changed with Edit.",
+        "كيف يتم اختيار مكان الصندوق؟": "How is the box location selected?", "الاسهل": "Easiest", "تلقائي ومرن": "Automatic and flexible", "حسب السعة المتاحة": "Based on available capacity.", "اقرب مكان متاح": "Nearest available", "يقلل وقت ومسافة الحركة": "Reduces travel time and distance", "حسب حركة البيع والخروج": "Based on sales and Box Out activity", "المنتجات التي تخرج اكثر تبقى اقرب للبوابة": "Products shipped more often stay closer to the gate.", "مكان ثابت لكل منتج": "Fixed product locations", "لكل منتج مكان تخزين مخصص": "Each product has a dedicated storage location",
+        "حفظ اعدادات المخزن": "Save warehouse settings", "الغاء التعديلات": "Cancel changes", "خريطة التخزين": "Storage map", "اماكن مخزنك الحقيقية": "Your actual warehouse locations", "الاماكن الفعلية في المخزن": "Actual warehouse locations", "تظهر هنا الاماكن التي انشأها التقسيم ويمكنك تعديل اي مكان او اضافة مكان منفرد": "Locations created by your layout appear here. You can edit any location or add an individual one.", "اضف كل منطقة او رف مرة واحدة وحدد اقصى عدد صناديق يشيله وقربه من البوابة": "Add each zone or shelf once, then enter its maximum box capacity and how close it is to the gate.", "اسم المكان": "Location name", "اسم المكان او مساره": "Location name or path", "مثال مبنى 1 / غرفة التبريد / رف 3": "Example: Building 1 / Cold room / Shelf 3", "المنطقة": "Zone", "الممر": "Aisle", "الرف": "Rack", "المستوى": "Level", "الدور أو الجزء داخل الرف": "Floor or section inside the rack", "الخانة": "Bin", "اقصى عدد صناديق يشيله المكان": "Maximum boxes this location can hold", "مثال 100 يعني ان المكان كله يشيل 100 صندوق": "Example: 100 means this entire location can hold 100 boxes.", "ترتيب قرب المكان من البوابة": "Location order from the gate", "1 هو الاقرب وكلما زاد الرقم كان المكان ابعد": "1 is the nearest; larger numbers mean farther away.", "حفظ المكان": "Save location", "الغاء التعديل": "Cancel editing", "قربه من البوابة": "Distance from gate",
         "الاقرب للبوابة": "Nearest to the gate", "قريب من البوابة": "Near the gate", "مسافة متوسطة": "Medium distance", "بعيد عن البوابة": "Far from the gate",
         "اضف مكان تخزين قريب من البوابة من اعدادات المخزن": "Add a storage location near the gate in Warehouse Settings.",
-        "للمدير فقط": "Administrators only", "مستخدمو المخزن": "Warehouse users", "انشئ حسابا لكل عامل حتى تسجل كل حركة باسم من نفذها": "Create an account for each operator so every operation records who performed it.", "انشاء مستخدم": "Create user", "الصلاحية": "Role", "عامل عمليات يومية": "Operator — daily operations", "مدير بصلاحيات كاملة": "Administrator — full access", "الحسابات المسجلة": "Registered accounts", "فريق العمل": "Team", "دعم المخزن الذكي": "Smart Warehouse Support",
+        "للمدير فقط": "Administrators only", "مستخدمو المخزن": "Warehouse users", "انشئ حسابا لكل عامل حتى تسجل كل حركة باسم من نفذها": "Create an account for each operator so every operation records who performed it.", "انشاء مستخدم": "Create user", "انشاء المستخدم": "Create user", "الصلاحية": "Role", "عامل عمليات يومية": "Operator — daily operations", "مدير بصلاحيات كاملة": "Administrator — full access", "الحسابات المسجلة": "Registered accounts", "فريق العمل": "Team", "دعم المخزن الذكي": "Smart Warehouse Support",
+        "تم حفظ المكان": "Location saved", "تم حفظ مكان التخزين": "Storage location saved",
         "موازنة السعة تعمل حاليا": "Capacity-balanced placement is active",
         "تقليل مسافة الحركة يعمل حاليا": "Nearest-location placement is active",
         "التسكين حسب حركة المنتج يعمل حاليا": "Movement-based placement is active",
         "المكان الثابت لكل منتج يعمل حاليا": "Fixed product locations are active",
         "تحليل تسكين المخزن": "Warehouse placement analysis",
         "التحليل يستخدم طريقة التوزيع المختارة حاليا.": "The analysis uses the currently selected placement method.",
-        "تم اعادة حساب التحليل حسب الاعدادات الحالية والصناديق الموجودة ستبقى في اماكنها حتى ينقلها شخص او جهاز متصل بينما كل عمليات الدخول الجديدة ستستخدم الطريقة الجديدة فورا": "The analysis has been recalculated for the current settings. Existing boxes stay in place until moved by a person or connected device; all new Box In operations use the new method immediately.",
-        "لا يوجد منتج قريب من النفاد": "No product is close to running out",
+        "طريقة التوزيع المختارة ستطبق على الصناديق الجديدة.": "The selected placement method will apply to new boxes.",
+        "مفيش منتجات قربت تخلص": "No products are close to running out",
+        "اماكن الصناديق": "Box locations", "الصناديق فين حاليا؟": "Where are the boxes now?", "عدد الصناديق والقطع في كل مكان": "Number of boxes and units in each location.", "عرض المخزون حسب المكان": "View inventory by location", "صناديق في اماكن تخزين": "Boxes in storage locations", "لا توجد صناديق مخزنة بعد": "No boxes are stored yet", "صناديق موجودة في اماكن تخزين فعلية": "Boxes are in real storage locations", "صناديق تحتاج تسكين": "Boxes waiting for storage", "لا توجد صناديق تنتظر مكانا": "No boxes are waiting for a location", "صناديق في الاستلام وتحتاج مكان تخزين": "Boxes in Receiving need a storage location", "صناديق تحتاج مراجعة مكان": "Boxes needing a location review", "لا يوجد صندوق في مكان مخالف": "No box is in an incorrect location", "صناديق في مكان مختلف عن المكان الثابت للمنتج": "Boxes are not in their product's fixed location", "لا توجد صناديق داخل اماكن التخزين حاليا": "There are currently no boxes in storage locations", "عرض الصناديق في هذا المكان": "View boxes in this location", "تم نقل الصندوق": "Box moved", "اقرأ الصندوق اولا ثم اختر المكان الجديد": "Read a box first, then choose the new location", "اختر صندوقا موجودا داخل المخزن لنقل مكانه": "Choose a box that is currently in the warehouse", "امسح QR الصندوق او اكتب كوده اولا": "Scan the box QR or enter its code first", "الكمية لم تتغير.": "Quantity did not change.",
         "لا توجد مشكلة": "No issue", "السعة": "Capacity", "الاستلام": "Receiving", "مخزون منخفض": "Low stock",
         "فرغ الاماكن الممتلئة": "Free up full locations", "سكن القطع المنتظرة": "Store waiting units",
         "راجع سعة الاماكن": "Review location capacity", "جهز طلب شراء": "Prepare a purchase order",
@@ -107,7 +128,7 @@
         "اضف المنتج وحدد عدد القطع وسعر شراء وبيع الصندوق ثم انشئ QR وسجل اول دخول.": "Add a product, enter its units and box prices, generate its QR labels, then record the first Box In.",
         "بعد اولى الحركات سيظهر تقييم فعلي للمخزون والسعة والربح.": "After the first operations, the system will show meaningful stock, capacity, and profit analysis.",
         "الاعداد": "Setup", "اضف اماكن التخزين": "Add storage locations",
-        "لا يوجد مكان يمكن للنظام تسكين الصناديق الجديدة فيه تلقائيا.": "There is no storage location where the system can place new boxes automatically.",
+        "لا يوجد مكان تخزين متاح حاليا.": "No storage location is currently available.",
         "اضف اماكن التخزين الحقيقية وحدد السعة وترتيب المسافة في اعدادات المخزن.": "Add the real storage locations, then set their capacity and distance rank in Warehouse Settings.",
         "يشغل التسكين التلقائي وتخطيط السعة.": "Enables automatic placement and capacity planning.",
         "شكل التخزين": "Storage layout", "اكمل عناوين اماكن التخزين": "Complete storage location addresses",
@@ -151,8 +172,15 @@
 
     const arDynamicRules = [
         [/^(\S+) مخزن$/, "$1 stored"],
-        [/^(\S+) قطعة من اجمالي سعة الاماكن المسجلة (\S+) قطعة$/, "$1 units stored out of a total registered capacity of $2 units"],
-        [/^(\S+) قطعة في اماكن التخزين$/, "$1 units in storage locations"],
+        [/^(\S+) صندوق من اجمالي سعة الاماكن المسجلة (\S+) صندوق$/, "$1 boxes stored out of a total registered capacity of $2 boxes"],
+        [/^(\S+) صندوق في اماكن التخزين$/, "$1 boxes in storage locations"],
+        [/^(\S+) من (\S+) صندوق$/, "$1 of $2 boxes"],
+        [/^اختيار تلقائي حسب إعدادات المخزن$/, "Automatic choice based on warehouse settings"],
+        [/^اختيار تلقائي — لا يوجد مكان متاح حاليا$/, "Automatic choice — no location is currently available"],
+        [/^(.+) — (\S+) من (\S+) صندوق(?: — ممتلئ)?$/, "$1 — $2 of $3 boxes"],
+        [/^(.+) — (\S+) صندوق — سعة غير محدودة$/, "$1 — $2 boxes — unlimited capacity"],
+        [/^المكان المقترح محدد تلقائيا ويمكنك تغييره\. الصندوق يشغل مكانا واحدا مهما كان بداخله (\S+) قطعة\.$/, "The suggested location is selected automatically and can be changed. The box uses one place even though it contains $1 units."],
+        [/^اختر المكان الذي تريده\. الصندوق يشغل مكانا واحدا مهما كان بداخله (\S+) قطعة\.$/, "Choose the location you want. The box uses one place even though it contains $1 units."],
         [/^(\S+) من (\S+) صندوق في مكان مناسب حسب اعداداتك$/, "$1 of $2 boxes are in suitable locations under your settings"],
         [/^(\S+) منتج وصل للحد الذي يحتاج طلب شراء$/, "$1 products have reached the purchase-order level"],
         [/^(\S+) مكان ممتلئ بشكل حرج$/, "$1 locations are critically full"],
@@ -188,11 +216,12 @@
         [/^منطقة ارضية (.+)$/, "Floor zone $1"],
         [/^منطقة (.+)$/, "Zone $1"],
         [/^الاصدار (.+)$/, "Version $1"],
-        [/^(.+) · متصل$/, "$1 · Connected"],
+        [/^(\+?\d[\d\s]+) واتساب$/, "$1 WhatsApp"],
         [/^تم حفظ (.+) ويمكنك الآن انشاء ملصقات الصناديق$/, "$1 was saved. You can now generate box labels."],
         [/^ربح الصندوق (.+) وهامش الربح (.+)% · سعر القطعة محسوب داخليا شراء (.+) وبيع (.+)$/, "Profit per box: $1 · Margin: $2% · Calculated unit cost: $3 · Unit selling price: $4"],
         [/^(\S+) ملصق صندوق مختلف × (\S+) قطعة = (\S+) قطعة اجمالا$/, "$1 unique box labels × $2 units = $3 total units"],
         [/^(\S+) منتج · (\S+) صندوق · (\S+) قطعة$/, "$1 products · $2 boxes · $3 units"],
+        [/^(\S+) صندوق · (\S+) قطعة$/, "$1 boxes · $2 units"],
     ];
 
     const enToAr = Object.fromEntries(Object.entries(arToEn).map(([ar, en]) => [en, ar]));
@@ -206,13 +235,32 @@
         if (language === "ar") return enToAr[text] || text;
         const exact = arToEn[text];
         if (exact) return exact;
+        const westernize = (value) => String(value).replace(
+            /[٠-٩]/g,
+            (digit) => "٠١٢٣٤٥٦٧٨٩".indexOf(digit),
+        );
+        const stockEquation = text.match(/^(\S+) قطعة = (.+)$/);
+        if (stockEquation) {
+            const translatedParts = stockEquation[2].split(" + ").map((part) => {
+                const storage = part.match(/^(\S+) قطعة في اماكن التخزين$/);
+                if (storage) return `${westernize(storage[1])} units in storage locations`;
+                const receiving = part.match(/^(\S+) في الاستلام$/);
+                if (receiving) return `${westernize(receiving[1])} in Receiving`;
+                const returned = part.match(/^(\S+) مرتجع$/);
+                if (returned) return `${westernize(returned[1])} returned`;
+                const picked = part.match(/^(\S+) جاهز للخروج$/);
+                if (picked) return `${westernize(picked[1])} ready for Box Out`;
+                return translate(part, "en");
+            });
+            return `${westernize(stockEquation[1])} units = ${translatedParts.join(" + ")}`;
+        }
         const numberedTitle = text.match(/^(\d+)\. (.+)$/);
         if (numberedTitle) return `${numberedTitle[1]}. ${translate(numberedTitle[2], "en")}`;
         const expectedImpact = text.match(/^النتيجة المتوقعة: (.+)$/);
         if (expectedImpact) return `Expected impact: ${translate(expectedImpact[1], "en")}`;
         for (const [pattern, replacement] of arDynamicRules) {
             if (pattern.test(text)) {
-                return text.replace(pattern, replacement).replace(/[٠-٩]/g, (digit) => "٠١٢٣٤٥٦٧٨٩".indexOf(digit));
+                return westernize(text.replace(pattern, replacement));
             }
         }
         return text;
@@ -256,9 +304,17 @@
         document.body.classList.toggle("language-en", currentLanguage === "en");
         document.querySelectorAll(".language-selector").forEach((select) => { select.value = currentLanguage; });
         translateTree();
+        window.dispatchEvent(new CustomEvent("wms:language-changed", {
+            detail: { language: currentLanguage },
+        }));
     }
 
-    window.WMSI18n = { translate, applyLanguage, get language() { return currentLanguage; } };
+    window.WMSI18n = {
+        translate,
+        applyLanguage,
+        refresh: () => translateTree(),
+        get language() { return currentLanguage; },
+    };
 
     document.addEventListener("DOMContentLoaded", () => {
         document.querySelectorAll(".language-selector").forEach((select) => {

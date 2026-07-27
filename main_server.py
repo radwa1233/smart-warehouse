@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import time
+import uuid
 import zipfile
 from pathlib import Path
 
@@ -253,6 +254,12 @@ def create_app(repository=None) -> Flask:
     _require_api_key_in_production()
     repo = repository or create_repository_from_environment()
     service = WarehouseService(repo, _create_qr_codec())
+    capacity_migration = service.ensure_box_capacity_accounting()
+    if capacity_migration.get("migrated"):
+        LOGGER.info(
+            "Rebuilt location occupancy for box-based capacity across %s locations.",
+            capacity_migration.get("location_count", 0),
+        )
     app.extensions["warehouse_service"] = service
     user_serializer = _create_user_session_serializer()
     _bootstrap_admin_user(repo)
@@ -416,12 +423,14 @@ def create_app(repository=None) -> Flask:
 
     @app.errorhandler(Exception)
     def handle_unexpected_error(error: Exception):
-        LOGGER.exception("Unhandled request error")
+        reference = uuid.uuid4().hex[:8].upper()
+        LOGGER.exception("Unhandled request error [%s]", reference)
         return jsonify(
             {
                 "status": "error",
                 "error": "INTERNAL_SERVER_ERROR",
-                "message": "حدث خطأ داخلي في السيرفر راجع سجل التشغيل.",
+                "message": "حدث خطأ داخلي في السيرفر.",
+                "reference": reference,
             }
         ), 500
 
@@ -654,6 +663,16 @@ def create_app(repository=None) -> Flask:
         if session_user:
             payload = {**payload, "operator_id": session_user["username"]}
         return jsonify(service.execute_simple_operation(payload))
+
+    @app.post("/api/box-relocations")
+    def relocate_box():
+        payload = request.get_json(silent=True)
+        if payload is None:
+            raise DomainError("بيانات JSON مطلوبة.", code="JSON_BODY_REQUIRED")
+        session_user = current_user()
+        if session_user:
+            payload = {**payload, "operator_id": session_user["username"]}
+        return jsonify(service.relocate_box(payload))
 
     @app.get("/api/dashboard")
     def dashboard_data():

@@ -12,11 +12,64 @@ from tools.reset_firebase import (
 )
 from wms.constants import SYSTEM_LOCATIONS
 from wms.engine import classify_products_abc
-from wms.repository import decode_product_document, encode_product_document
+from wms.repository import (
+    FirestoreWarehouseRepository,
+    decode_inventory_history_document,
+    decode_product_document,
+    encode_inventory_history_document,
+    encode_product_document,
+)
 from wms.errors import DomainError
 from wms.qr_codec import QRCodec
 from wms.repository import InMemoryWarehouseRepository
 from wms.service import WarehouseService
+
+
+class _FakeDocumentReference:
+    def __init__(self, path: str) -> None:
+        self.path = path
+
+
+class _FakeQuery:
+    def stream(self):
+        return iter(())
+
+
+class _FakeCollection:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def document(self, document_id: str) -> _FakeDocumentReference:
+        return _FakeDocumentReference(f"{self.name}/{document_id}")
+
+    def where(self, *_args, **_kwargs) -> _FakeQuery:
+        return _FakeQuery()
+
+
+class _FakeBatch:
+    def __init__(self, database) -> None:
+        self.database = database
+        self.operations = []
+
+    def set(self, reference, payload) -> None:
+        self.operations.append(("set", reference.path, payload))
+
+    def update(self, reference, payload) -> None:
+        self.operations.append(("update", reference.path, payload))
+
+    def commit(self) -> None:
+        self.database.commits.append(list(self.operations))
+
+
+class _FakeFirestoreDatabase:
+    def __init__(self) -> None:
+        self.commits = []
+
+    def collection(self, name: str) -> _FakeCollection:
+        return _FakeCollection(name)
+
+    def batch(self) -> _FakeBatch:
+        return _FakeBatch(self)
 
 
 class WarehouseServiceTests(unittest.TestCase):
@@ -75,17 +128,59 @@ class WarehouseServiceTests(unittest.TestCase):
                 "selling_price_per_box",
                 "safety_stock",
                 "lead_time_days",
+                "inventory",
                 "system_generated",
             },
         )
         self.assertNotIn("on_hand", document)
         self.assertNotIn("unit_weight", document)
-        self.assertEqual(document["system_generated"]["stock"]["on_hand"], 24)
+        self.assertNotIn("stock", document["system_generated"])
+        self.assertEqual(document["inventory"]["units_in_warehouse"], 24)
+        self.assertEqual(document["inventory"]["units_available"], 18)
         self.assertEqual(
             document["system_generated"]["serials"]["labels_generated"],
             50,
         )
         self.assertEqual(decode_product_document(document), product)
+
+    def test_readable_firestore_inventory_history_schema_round_trip(self) -> None:
+        history = {
+            "history_id": "EVT-PRICE-1",
+            "event_id": "EVT-PRICE-1",
+            "operation_type": "OUT",
+            "sku": "ITEM-103",
+            "unit_id": "BOX-0001",
+            "quantity": 10,
+            "box_count": 1,
+            "in_quantity": 0,
+            "out_quantity": 10,
+            "retrieved_quantity": 0,
+            "balance_after": 20,
+            "units_per_box": 10,
+            "purchase_price_per_box": 100,
+            "selling_price_per_box": 150,
+            "purchase_price_per_unit": 10,
+            "selling_price_per_unit": 15,
+            "inventory_value_effect": -100,
+            "sales_effect": 150,
+            "cost_effect": 100,
+            "profit_effect": 50,
+            "margin_percent": 33.33,
+            "from_location_id": "LOC-A-1",
+            "to_location_id": None,
+            "operator_id": "operator1",
+            "reason": "",
+            "occurred_at": "2026-07-27T10:00:00+00:00",
+            "created_at": "2026-07-27T10:00:00+00:00",
+        }
+        document = encode_inventory_history_document(history)
+        self.assertEqual(document["box_id"], "BOX-0001")
+        self.assertEqual(document["box_snapshot"]["purchase_price"], 100)
+        self.assertEqual(document["box_snapshot"]["selling_price"], 150)
+        self.assertEqual(document["box_snapshot"]["profit_per_box"], 50)
+        self.assertEqual(document["financial_effect"]["profit"], 50)
+        self.assertNotIn("purchase_price_per_unit", document)
+        self.assertEqual(decode_inventory_history_document(document), history)
 
     def test_firebase_reset_preserves_users_and_requires_explicit_confirmation(self) -> None:
         self.assertNotIn("users", RESET_COLLECTIONS)
@@ -246,7 +341,7 @@ class WarehouseServiceTests(unittest.TestCase):
         self.assertEqual(unit["quantity"], 10)
         self.assertEqual(product["on_hand"], 10)
         self.assertEqual(product["available"], 0)
-        self.assertEqual(self.repository.get_location("RECEIVING-01")["current_units"], 10)
+        self.assertEqual(self.repository.get_location("RECEIVING-01")["current_units"], 1)
 
     def test_box_prices_are_snapshotted_and_history_is_financially_correct(self) -> None:
         self.service.save_product(
@@ -315,7 +410,7 @@ class WarehouseServiceTests(unittest.TestCase):
         self.assertEqual(product["on_hand"], 10)
         self.assertEqual(product["available"], 10)
         self.assertEqual(self.repository.get_location("RECEIVING-01")["current_units"], 0)
-        self.assertEqual(self.repository.get_location("LOC-A01-R01-L01-B01")["current_units"], 10)
+        self.assertEqual(self.repository.get_location("LOC-A01-R01-L01-B01")["current_units"], 1)
 
     def test_internal_move_does_not_change_totals(self) -> None:
         self.receive()
@@ -334,6 +429,33 @@ class WarehouseServiceTests(unittest.TestCase):
         self.assertEqual(after["on_hand"], before["on_hand"])
         self.assertEqual(after["available"], before["available"])
         self.assertEqual(self.repository.get_stock_unit("BOX-0001")["location_id"], "LOC-B01-R01-L01-B01")
+        history = self.repository.list_inventory_history()
+        self.assertEqual({item["operation_type"] for item in history}, {"IN", "MOVE"})
+        moved = next(item for item in history if item["operation_type"] == "MOVE")
+        self.assertEqual(moved["from_location_id"], "LOC-A01-R01-L01-B01")
+        self.assertEqual(moved["to_location_id"], "LOC-B01-R01-L01-B01")
+        self.assertEqual(moved["inventory_value_effect"], 0)
+
+    def test_relocate_box_moves_the_whole_box_to_a_storage_location(self) -> None:
+        self.receive()
+        self.putaway()
+        before = self.repository.get_product("ITEM-103")
+
+        result = self.service.relocate_box(
+            {
+                "unit_id": "BOX-0001",
+                "to_location_id": "LOC-B01-R01-L01-B01",
+                "operator_id": "operator1",
+                "reason": "Rearranging shelf",
+            }
+        )
+
+        self.assertEqual(result["movement"]["movement_type"], "MOVE")
+        self.assertEqual(result["movement"]["operator_id"], "operator1")
+        self.assertEqual(self.repository.get_stock_unit("BOX-0001")["location_id"], "LOC-B01-R01-L01-B01")
+        after = self.repository.get_product("ITEM-103")
+        self.assertEqual(after["on_hand"], before["on_hand"])
+        self.assertEqual(after["available"], before["available"])
 
     def test_pick_then_ship_has_correct_balances(self) -> None:
         self.receive()
@@ -514,7 +636,7 @@ class WarehouseServiceTests(unittest.TestCase):
             )
         self.assertEqual(context.exception.code, "TRACKING_CHANGE_WITH_STOCK")
 
-    def test_capacity_is_enforced(self) -> None:
+    def test_capacity_is_enforced_by_box_not_piece_quantity(self) -> None:
         self.service.save_location(
             {
                 "location_id": "LOC-TINY",
@@ -529,11 +651,23 @@ class WarehouseServiceTests(unittest.TestCase):
                 "abc_classes": "A,B,C",
             }
         )
-        self.receive(quantity=2)
+        # A twelve-piece container occupies one physical box place.
+        self.receive(unit_id="BOX-TINY-1", quantity=12)
+        self.putaway(unit_id="BOX-TINY-1", quantity=12, destination="LOC-TINY")
+        self.assertEqual(self.repository.get_location("LOC-TINY")["current_units"], 1)
+
+        # A second container cannot enter the one-box location, even if its
+        # internal quantity is only two pieces.
+        self.receive(event_id="EVT-RECEIVE-TINY-2", unit_id="BOX-TINY-2", quantity=2)
         with self.assertRaises(DomainError) as context:
-            self.putaway(quantity=2, destination="LOC-TINY")
+            self.putaway(
+                event_id="EVT-PUTAWAY-TINY-2",
+                unit_id="BOX-TINY-2",
+                quantity=2,
+                destination="LOC-TINY",
+            )
         self.assertEqual(context.exception.code, "LOCATION_CAPACITY_EXCEEDED")
-        self.assertEqual(self.repository.get_location("LOC-TINY")["current_units"], 0)
+        self.assertEqual(self.repository.get_location("LOC-TINY")["current_units"], 1)
 
     def test_weight_capacity_is_enforced_when_enabled(self) -> None:
         self.service.save_product(
@@ -605,6 +739,215 @@ class WarehouseServiceTests(unittest.TestCase):
                 }
             )
         self.assertEqual(context.exception.code, "LOCATIONS_INCOMPATIBLE_WITH_LAYOUT")
+
+    def test_settings_layout_change_is_saved_without_rewriting_old_locations(self) -> None:
+        self.service.save_location(
+            {
+                "location_id": "LOC-OLD-ADDRESS",
+                "name": "رف قطع الغيار",
+                "location_type": "STORAGE",
+                "aisle": "7",
+                "rack": "2",
+                "level": "1",
+                "bin": "3",
+                "capacity_units": 40,
+            }
+        )
+        result = self.service.change_settings(
+            {
+                "warehouse_name": "المخزن بعد التعديل",
+                "layout_type": "ZONE_ONLY",
+                "allocation_strategy": "NEAREST_AVAILABLE",
+            }
+        )
+        saved = self.service.get_settings()
+        self.assertEqual(result["settings"]["warehouse_name"], "المخزن بعد التعديل")
+        self.assertEqual(saved["layout_type"], "ZONE_ONLY")
+        self.assertEqual(saved["allocation_strategy"], "NEAREST_AVAILABLE")
+        self.assertEqual(
+            self.service.repository.get_location("LOC-OLD-ADDRESS")["name"],
+            "رف قطع الغيار",
+        )
+
+    def test_custom_warehouse_builder_generates_any_number_of_levels(self) -> None:
+        result = self.service.change_settings(
+            {
+                "warehouse_name": "مخزن متعدد المباني",
+                "layout_type": "CUSTOM",
+                "allocation_strategy": "NEAREST_AVAILABLE",
+                "default_location_capacity": 40,
+                "location_structure": [
+                    {"label": "مبنى", "count": 2},
+                    {"label": "غرفة", "count": 3},
+                    {"label": "رف", "count": 2},
+                ],
+            }
+        )
+
+        generated = [
+            location
+            for location in self.service.list_locations()
+            if location.get("generated_by_structure") and location.get("active")
+        ]
+        self.assertEqual(result["location_generation"]["total"], 12)
+        self.assertEqual(result["location_generation"]["created"], 12)
+        self.assertEqual(len(generated), 12)
+        self.assertTrue(
+            any(
+                location["name"] == "مبنى 01 / غرفة 01 / رف 01"
+                for location in generated
+            )
+        )
+        self.assertTrue(all(location["capacity_units"] == 40 for location in generated))
+        displayed_names = {
+            location["display_name"]
+            for location in self.service.dashboard()["analytics"]["locations"]
+        }
+        self.assertIn("مبنى 02 / غرفة 03 / رف 02", displayed_names)
+        repeated = self.service.change_settings(
+            {
+                "layout_type": "CUSTOM",
+                "allocation_strategy": "NEAREST_AVAILABLE",
+                "default_location_capacity": 40,
+                "location_structure": [
+                    {"label": "مبنى", "count": 2},
+                    {"label": "غرفة", "count": 3},
+                    {"label": "رف", "count": 2},
+                ],
+            }
+        )
+        self.assertEqual(repeated["location_generation"]["created"], 0)
+
+    def test_custom_warehouse_builder_replaces_only_empty_generated_locations(self) -> None:
+        self.service.change_settings(
+            {
+                "layout_type": "CUSTOM",
+                "allocation_strategy": "DYNAMIC_RANDOM",
+                "location_structure": [{"label": "دولاب", "count": 3}],
+                "default_location_capacity": 20,
+            }
+        )
+        result = self.service.change_settings(
+            {
+                "layout_type": "CUSTOM",
+                "allocation_strategy": "DYNAMIC_RANDOM",
+                "location_structure": [{"label": "ثلاجة", "count": 2}],
+                "default_location_capacity": 30,
+            }
+        )
+        active_generated = [
+            location
+            for location in self.service.list_locations()
+            if location.get("generated_by_structure") and location.get("active")
+        ]
+        self.assertEqual(result["location_generation"]["deactivated"], 3)
+        self.assertEqual(
+            {location["name"] for location in active_generated},
+            {"ثلاجة 01", "ثلاجة 02"},
+        )
+
+    def test_custom_warehouse_builder_keeps_removed_locations_that_hold_stock(self) -> None:
+        self.service.change_settings(
+            {
+                "layout_type": "CUSTOM",
+                "allocation_strategy": "DYNAMIC_RANDOM",
+                "location_structure": [{"label": "رف قديم", "count": 2}],
+                "default_location_capacity": 20,
+            }
+        )
+        occupied = next(
+            location
+            for location in self.service.list_locations()
+            if location.get("generated_by_structure") and location.get("active")
+        )
+        occupied["current_units"] = 4
+        self.repository.save_location(occupied)
+
+        result = self.service.change_settings(
+            {
+                "layout_type": "CUSTOM",
+                "allocation_strategy": "DYNAMIC_RANDOM",
+                "location_structure": [{"label": "رف جديد", "count": 1}],
+                "default_location_capacity": 20,
+            }
+        )
+        preserved = self.repository.get_location(occupied["location_id"])
+        self.assertTrue(preserved["active"])
+        self.assertEqual(preserved["current_units"], 4)
+        self.assertEqual(result["location_generation"]["kept_with_stock"], 1)
+
+    def test_custom_warehouse_builder_rejects_more_than_500_locations(self) -> None:
+        with self.assertRaises(DomainError) as context:
+            self.service.change_settings(
+                {
+                    "layout_type": "CUSTOM",
+                    "allocation_strategy": "DYNAMIC_RANDOM",
+                    "location_structure": [
+                        {"label": "منطقة", "count": 25},
+                        {"label": "رف", "count": 25},
+                    ],
+                }
+            )
+        self.assertEqual(
+            context.exception.code,
+            "TOO_MANY_GENERATED_LOCATIONS",
+        )
+
+    def test_custom_warehouse_builder_allows_repeated_part_names(self) -> None:
+        result = self.service.change_settings(
+            {
+                "layout_type": "CUSTOM",
+                "allocation_strategy": "NEAREST_AVAILABLE",
+                "location_structure": [
+                    {"label": "رف", "count": 2},
+                    {"label": "رف", "count": 3},
+                ],
+                "default_location_capacity": 10,
+            }
+        )
+        generated = [
+            location
+            for location in self.service.list_locations()
+            if location.get("generated_by_structure") and location.get("active")
+        ]
+        self.assertEqual(result["location_generation"]["total"], 6)
+        self.assertEqual(len({location["structure_key"] for location in generated}), 6)
+        self.assertIn(
+            "رف 02 / رف 03",
+            {location["name"] for location in generated},
+        )
+
+    def test_firestore_saves_settings_and_generated_locations_in_one_batch(self) -> None:
+        database = _FakeFirestoreDatabase()
+        repository = FirestoreWarehouseRepository.__new__(
+            FirestoreWarehouseRepository
+        )
+        repository.db = database
+        repository.firestore = object()
+
+        repository.save_configuration(
+            {"warehouse_name": "المخزن", "config_version": 2},
+            [],
+            [],
+            [
+                {
+                    "location_id": "LOC-CUSTOM-1",
+                    "name": "غرفة 01 / رف 01",
+                    "location_type": "STORAGE",
+                }
+            ],
+        )
+
+        self.assertEqual(len(database.commits), 1)
+        saved_paths = {
+            path
+            for action, path, _payload in database.commits[0]
+            if action == "set"
+        }
+        self.assertEqual(
+            saved_paths,
+            {"locations/LOC-CUSTOM-1", "settings/wms_config"},
+        )
 
     def test_qr_is_stable_when_warehouse_strategy_changes(self) -> None:
         self.receive()
@@ -830,6 +1173,77 @@ class WarehouseServiceTests(unittest.TestCase):
         self.assertEqual(shipped["movements"][0]["operation_type"], "OUT")
         self.assertEqual(retrieved["movements"][0]["operation_type"], "RETRIEVE")
 
+    def test_simple_in_can_use_the_location_selected_by_the_operator(self) -> None:
+        self.service.save_product(
+            {
+                "sku": "ITEM-MANUAL",
+                "name": "Manual location item",
+                "tracking_type": "CONTAINER",
+                "units_per_box": 12,
+            }
+        )
+        batch = self.service.generate_container_qr_batch("ITEM-MANUAL", 1)
+        box_id = batch["first_container_id"]
+
+        received = self.service.execute_simple_operation(
+            {
+                "operation_type": "IN",
+                "unit_id": box_id,
+                "operation_id": "MANUAL-LOCATION-IN",
+                "to_location_id": "LOC-B01-R01-L01-B01",
+            }
+        )
+
+        self.assertTrue(received["placement"]["stored"])
+        self.assertEqual(received["placement"]["strategy"], "MANUAL")
+        self.assertEqual(received["unit"]["location_id"], "LOC-B01-R01-L01-B01")
+        self.assertEqual(
+            self.repository.get_location("LOC-B01-R01-L01-B01")["current_units"],
+            1,
+        )
+        self.assertEqual(self.repository.get_location("RECEIVING-01")["current_units"], 0)
+
+    def test_simple_out_accepts_a_received_box_without_a_ready_for_exit_step(self) -> None:
+        self.receive(unit_id="BOX-DIRECT-OUT", quantity=12)
+        self.assertEqual(
+            self.repository.get_stock_unit("BOX-DIRECT-OUT")["status"],
+            "RECEIVED",
+        )
+
+        shipped = self.service.execute_simple_operation(
+            {
+                "operation_type": "OUT",
+                "unit_id": "BOX-DIRECT-OUT",
+                "operation_id": "DIRECT-OUT-FROM-RECEIVING",
+            }
+        )
+
+        self.assertEqual(shipped["unit"]["status"], "SHIPPED")
+        self.assertEqual(shipped["unit"]["quantity"], 0)
+        self.assertEqual(self.repository.get_location("RECEIVING-01")["current_units"], 0)
+
+    def test_legacy_piece_occupancy_is_rebuilt_as_physical_boxes(self) -> None:
+        self.receive(unit_id="BOX-MIGRATE-A", quantity=12)
+        self.putaway(unit_id="BOX-MIGRATE-A", quantity=12)
+        self.receive(
+            event_id="EVT-MIGRATE-B-IN",
+            unit_id="BOX-MIGRATE-B",
+            quantity=5,
+        )
+        self.repository.locations["LOC-A01-R01-L01-B01"]["current_units"] = 12
+        self.repository.locations["RECEIVING-01"]["current_units"] = 5
+        self.repository.config.pop("capacity_accounting_mode", None)
+
+        result = self.service.ensure_box_capacity_accounting()
+
+        self.assertTrue(result["migrated"])
+        self.assertEqual(
+            self.repository.get_location("LOC-A01-R01-L01-B01")["current_units"],
+            1,
+        )
+        self.assertEqual(self.repository.get_location("RECEIVING-01")["current_units"], 1)
+        self.assertEqual(self.repository.get_config()["capacity_accounting_mode"], "BOXES_V1")
+
     def test_fixed_slotting_places_box_in_product_location_without_changing_qr(self) -> None:
         fixed_location_id = "LOC-B01-R01-L01-B01"
         self.service.save_product(
@@ -877,9 +1291,20 @@ class WarehouseServiceTests(unittest.TestCase):
                 "rack": "1",
                 "level": "1",
                 "bin": "1",
-                "capacity_units": 5,
+                "capacity_units": 1,
                 "travel_rank": 1,
             }
+        )
+        self.receive(
+            event_id="EVT-FIXED-PREFILL-IN",
+            unit_id="BOX-FIXED-PREFILL",
+            quantity=1,
+        )
+        self.putaway(
+            event_id="EVT-FIXED-PREFILL-PUTAWAY",
+            unit_id="BOX-FIXED-PREFILL",
+            quantity=1,
+            destination="LOC-FIXED-TINY",
         )
         self.service.save_product(
             {
@@ -946,7 +1371,7 @@ class WarehouseServiceTests(unittest.TestCase):
         self.assertEqual(product["abc_class"], "A")
         self.assertGreaterEqual(analytics["turnover_30d_estimate"], 0)
 
-    def test_intelligence_recalculates_and_keeps_friendly_location_names(self) -> None:
+    def test_intelligence_recalculates_location_names_for_the_selected_layout(self) -> None:
         self.service.save_product(
             {
                 "sku": "ITEM-103",
@@ -966,7 +1391,7 @@ class WarehouseServiceTests(unittest.TestCase):
         before = self.service.dashboard()["analytics"]
         self.assertEqual(
             before["locations"][0]["display_name"],
-            before["locations"][0]["name"],
+            "ممر 01 / رف 01 / مستوى 01 / خانة 01",
         )
         self.assertEqual(
             before["intelligence"]["strategy_title"],
@@ -982,7 +1407,7 @@ class WarehouseServiceTests(unittest.TestCase):
         after = self.service.dashboard()["analytics"]
         self.assertEqual(
             after["locations"][0]["display_name"],
-            after["locations"][0]["name"],
+            "ممر 01 / رف 01 / خانة 01",
         )
         self.assertEqual(
             after["intelligence"]["strategy_title"],
@@ -991,6 +1416,17 @@ class WarehouseServiceTests(unittest.TestCase):
         self.assertGreater(
             after["intelligence"]["relocation_candidate_count"],
             0,
+        )
+        self.service.change_settings(
+            {
+                "layout_type": "ZONE_ONLY",
+                "allocation_strategy": "DYNAMIC_RANDOM",
+            }
+        )
+        zone_layout = self.service.dashboard()["analytics"]
+        self.assertEqual(
+            zone_layout["locations"][0]["display_name"],
+            "منطقة A",
         )
         self.assertTrue(
             any(

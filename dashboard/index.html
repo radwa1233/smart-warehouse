@@ -69,10 +69,6 @@
                     <option value="en">English</option>
                 </select>
             </label>
-            <span id="connection-status" class="connection pending">
-                <span class="connection-dot"></span>
-                <span>جار الاتصال</span>
-            </span>
             <div id="user-menu" class="user-menu">
                 <span class="user-avatar" aria-hidden="true">U</span>
                 <span>
@@ -169,11 +165,38 @@
                         <div>
                             <p class="eyebrow">ترتيب عملي حسب حركة الخروج</p>
                             <h3>ايه يتحط قريب من البوابة؟</h3>
-                            <p>النظام يراجع خروج اخر 30 يوم ويقترح اقرب مكان للمنتجات الاكثر حركة</p>
+                            <p>حسب حركات الخروج خلال اخر 30 يوم</p>
                         </div>
                     </div>
                     <div id="traffic-guidance-list" class="traffic-guidance-list"></div>
                 </div>
+
+                <div class="intelligence-section-heading location-review-heading">
+                    <div>
+                        <p class="eyebrow">اماكن الصناديق</p>
+                        <h3>الصناديق فين حاليا؟</h3>
+                        <p>عدد الصناديق والقطع في كل مكان</p>
+                    </div>
+                    <button class="button button-secondary button-small" data-view="inventory" type="button">عرض المخزون حسب المكان</button>
+                </div>
+                <div class="analytics-cards location-review-kpis">
+                    <div class="analytics-card" id="location-review-stored-card">
+                        <span>صناديق في اماكن تخزين</span>
+                        <strong id="location-review-stored">0</strong>
+                        <small id="location-review-stored-detail">لا توجد صناديق مخزنة بعد</small>
+                    </div>
+                    <div class="analytics-card" id="location-review-waiting-card">
+                        <span>صناديق تحتاج تسكين</span>
+                        <strong id="location-review-waiting">0</strong>
+                        <small id="location-review-waiting-detail">لا توجد صناديق تنتظر مكانا</small>
+                    </div>
+                    <div class="analytics-card" id="location-review-mismatch-card">
+                        <span>صناديق تحتاج مراجعة مكان</span>
+                        <strong id="location-review-mismatch">0</strong>
+                        <small id="location-review-mismatch-detail">لا يوجد صندوق في مكان مخالف</small>
+                    </div>
+                </div>
+                <div id="location-review-list" class="location-review-list"></div>
 
                 <div class="analytics-status-legend" aria-label="معنى الالوان">
                     <span class="legend-good">● اخضر يعني الوضع جيد</span>
@@ -185,7 +208,7 @@
                     <div class="analytics-card">
                         <span>استخدام اماكن التخزين</span>
                         <strong id="analytics-space">0%</strong>
-                        <small id="analytics-space-detail">0 قطعة مخزنة من سعة 0 قطعة</small>
+                        <small id="analytics-space-detail">0 صندوق مخزن من سعة 0 صندوق</small>
                         <div class="mini-meter"><span id="analytics-space-meter" style="width: 0%"></span></div>
                     </div>
                     <div class="analytics-card">
@@ -195,9 +218,9 @@
                         <div class="mini-meter"><span id="analytics-placement-meter" style="width: 0%"></span></div>
                     </div>
                     <div class="analytics-card">
-                        <span>المنتجات البعيدة عن النفاد</span>
+                        <span>منتجات قربت تخلص</span>
                         <strong id="analytics-inventory">0 / 0</strong>
-                        <small id="analytics-inventory-detail">لا يوجد منتج قريب من النفاد</small>
+                        <small id="analytics-inventory-detail">مفيش منتجات قربت تخلص</small>
                         <div class="mini-meter"><span id="analytics-inventory-meter" style="width: 0%"></span></div>
                     </div>
                     <div class="analytics-card">
@@ -210,7 +233,7 @@
                     <div>
                         <p class="eyebrow">التحليل المالي</p>
                         <h3>قيمة المخزون والربح</h3>
-                        <p>الحساب مبني على سعر كل صندوق وقت دخوله حتى لا تتغير الحركات القديمة عند تعديل السعر</p>
+                        <p>حسب سعر الصندوق وقت دخوله</p>
                     </div>
                 </div>
                 <div class="analytics-cards finance-kpis">
@@ -310,7 +333,7 @@
                 <div>
                     <p class="eyebrow">عملية موجهة</p>
                     <h1 id="active-operation-title">دخول صندوق</h1>
-                    <p id="active-operation-help">امسح QR الصندوق وسيتم تسجيل المنتج والكمية والمكان تلقائيا</p>
+                    <p id="active-operation-help">امسح كود الصندوق</p>
                 </div>
             </div>
 
@@ -331,14 +354,14 @@
                         <button class="button button-primary" type="submit">قراءة الكود</button>
                     </form>
                     <div class="camera-row">
-                        <span>او استخدم كاميرا الجهاز وستعمل تلقائيا</span>
+                        <span>او استخدم الكاميرا</span>
                         <div>
                             <button id="start-scanner" class="button button-secondary button-small" type="button">تشغيل الكاميرا</button>
                             <button id="stop-scanner" class="button button-plain button-small" type="button">ايقاف</button>
                         </div>
                     </div>
                     <div id="reader" class="reader"></div>
-                    <p class="scan-hint">تعمل بكاميرا الموبايل او قارئ USB او كتابة كود الصندوق يدويا</p>
+                    <p class="scan-hint">كاميرا الموبايل او قارئ USB او كتابة الكود</p>
                 </article>
 
                 <article class="panel confirm-panel">
@@ -346,7 +369,7 @@
                     <div id="operation-placeholder" class="operation-placeholder">
                         <span class="placeholder-icon" aria-hidden="true">⌁</span>
                         <strong>في انتظار قراءة صندوق</strong>
-                        <p>بيانات الصندوق ستظهر هنا وتتم العملية تلقائيا</p>
+                        <p>ستظهر بيانات الصندوق هنا</p>
                     </div>
                     <div id="operation-details" class="hidden">
                         <div class="box-found">
@@ -362,6 +385,13 @@
                             <div><dt>الحالة الحالية</dt><dd id="scan-status">—</dd></div>
                             <div><dt>المكان الحالي</dt><dd id="scan-location">—</dd></div>
                         </dl>
+                        <label id="operation-location-field" class="field operation-location-field hidden">
+                            <span>مكان التخزين بعد العملية</span>
+                            <select id="operation-location">
+                                <option value="">اختيار تلقائي حسب إعدادات المخزن</option>
+                            </select>
+                            <small id="operation-location-help" class="field-help">كل صندوق يشغل مكانا واحدا مهما كان عدد القطع داخله.</small>
+                        </label>
                         <label id="retrieve-reason-field" class="field hidden">
                             <span>ما سبب المرتجع؟</span>
                             <input id="retrieve-reason" type="text" maxlength="160" placeholder="مثال مرتجع عميل او رفض الاستلام">
@@ -427,7 +457,6 @@
                                 <option value="">بدون مكان ثابت</option>
                             </select>
                         </label>
-                        <p class="form-note">يستخدم فقط مع نظام المكان الثابت والـQR يحتفظ بهوية الصندوق فقط لذلك يمكن تغيير المكان من Firebase بدون طباعة كود جديد</p>
                         <button id="save-product-button" class="button button-primary full-width" type="submit">حفظ المنتج</button>
                         <button id="cancel-product-edit" class="button button-secondary full-width hidden" type="button">الغاء تعديل المنتج</button>
                         <div id="product-result" class="result-box hidden" aria-live="polite"></div>
@@ -528,6 +557,41 @@
                 </label>
             </div>
 
+            <article class="panel relocation-panel">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">تغيير مكان صندوق</p>
+                        <h2>انقل الصندوق لمكان جديد</h2>
+                    </div>
+                </div>
+                <form id="relocation-form" class="form-grid">
+                    <label class="field">
+                        <span>QR او كود الصندوق</span>
+                        <input id="relocation-box-input" type="text" autocomplete="off" placeholder="امسح الكود او اكتبه">
+                    </label>
+                    <div class="field action-field">
+                        <span>&nbsp;</span>
+                        <button id="resolve-relocation-box" class="button button-secondary" type="button">قراءة الصندوق</button>
+                    </div>
+                    <label class="field">
+                        <span>مكان الصندوق الحالي</span>
+                        <input id="relocation-current-location" type="text" readonly placeholder="اقرأ الصندوق اولا">
+                    </label>
+                    <label class="field">
+                        <span>مكان التخزين الجديد</span>
+                        <select id="relocation-target-location" required>
+                            <option value="">اختر المكان الجديد</option>
+                        </select>
+                    </label>
+                    <label class="field field-wide">
+                        <span>ملاحظة النقل اختياري</span>
+                        <input id="relocation-reason" type="text" placeholder="مثال اعادة ترتيب الرف">
+                    </label>
+                    <button id="confirm-relocation" class="button button-primary field-wide" type="submit">تأكيد نقل الصندوق</button>
+                </form>
+                <div id="relocation-result" class="result-box hidden" aria-live="polite"></div>
+            </article>
+
             <article class="panel">
                 <div class="table-wrap">
                     <table>
@@ -536,8 +600,12 @@
                                 <th>الصندوق</th>
                                 <th>المنتج</th>
                                 <th>الكمية</th>
+                                <th>شراء الصندوق</th>
+                                <th>بيع الصندوق</th>
+                                <th>ربح الصندوق</th>
                                 <th>الحالة</th>
                                 <th>المكان</th>
+                                <th>إجراء</th>
                             </tr>
                         </thead>
                         <tbody id="stock-units-table-body"></tbody>
@@ -548,8 +616,7 @@
                 <div class="panel-heading">
                     <div>
                         <p class="eyebrow">سجل المخزون</p>
-                        <h2>كل ما دخل وخرج وارتجع</h2>
-                        <p class="panel-copy">هذا هو السجل المبسط المحفوظ في مجموعة inventory_history داخل Firebase</p>
+                        <h2>كل ما دخل وخرج وارتجع واتنقل</h2>
                     </div>
                 </div>
                 <div class="table-wrap">
@@ -579,7 +646,7 @@
                 <div>
                     <p class="eyebrow">اعداد بسيط</p>
                     <h1>كيف يعمل مخزنك؟</h1>
-                    <p>اختر الوصف الاقرب لمخزنك وتغيير هذه الاعدادات لا يغير اي QR مطبوع</p>
+                    <p>اختر طريقة ترتيب المخزن</p>
                 </div>
                 <div class="settings-meta">
                     <span id="settings-version" class="badge">الاصدار —</span>
@@ -591,50 +658,50 @@
                 <article class="panel settings-section">
                     <div class="step-label"><span>1</span> اسم المخزن</div>
                     <label class="field">
-                        <span>الاسم الذي سيظهر اعلى النظام</span>
+                        <span>الاسم الظاهر اعلى الصفحة</span>
                         <input id="setting-name" required type="text" placeholder="المخزن الرئيسي">
                     </label>
                 </article>
 
                 <article class="panel settings-section">
-                    <div class="step-label"><span>2</span> كيف تسمي اماكن التخزين؟</div>
-                    <div class="choice-grid">
-                        <label class="choice-card">
-                            <input type="radio" name="layout_type" value="ZONE_ONLY">
-                            <span class="choice-check">✓</span>
-                            <strong>مناطق فقط</strong>
-                            <small>مثال منطقة A ومنطقة B</small>
-                        </label>
-                        <label class="choice-card">
-                            <input type="radio" name="layout_type" value="AISLE_RACK_BIN">
-                            <span class="choice-check">✓</span>
-                            <strong>ممر ورف وخانة</strong>
-                            <small>مثال ممر 1 ثم رف 2 ثم خانة 4</small>
-                        </label>
-                        <label class="choice-card">
-                            <input type="radio" name="layout_type" value="AISLE_RACK_LEVEL_BIN">
-                            <span class="choice-check">✓</span>
-                            <strong>ارفف متعددة المستويات</strong>
-                            <small>ممر ورف ومستوى وخانة</small>
-                        </label>
-                        <label class="choice-card">
-                            <input type="radio" name="layout_type" value="FLOOR_STORAGE">
-                            <span class="choice-check">✓</span>
-                            <strong>تخزين ارضي</strong>
-                            <small>مناطق كبيرة بدون ارفف</small>
-                        </label>
+                    <input type="radio" name="layout_type" value="CUSTOM" checked hidden>
+                    <div class="step-label"><span>2</span> المخزن متقسم ازاي؟</div>
+                    <p class="panel-copy">اكتب الاجزاء التي تستخدمها للوصول للصندوق بالترتيب وحدد عدد كل جزء</p>
+                    <div class="location-builder">
+                        <div class="location-builder-heading">
+                            <div>
+                                <strong>عنوان المكان بيتكون من ايه؟</strong>
+                                <small>مثال ممر ثم رف ثم خانة ويمكنك استخدام اي اسم يناسب مخزنك</small>
+                            </div>
+                            <button id="add-location-level" class="button button-secondary button-small" type="button">+ اضافة جزء</button>
+                        </div>
+                        <div class="location-level-headings" aria-hidden="true">
+                            <span></span>
+                            <span>اسم الجزء</span>
+                            <span>كام واحد؟</span>
+                            <span></span>
+                        </div>
+                        <div id="location-levels" class="location-levels"></div>
+                        <div class="location-builder-footer">
+                            <label class="field">
+                                <span>سعة كل مكان جديد بالصناديق</span>
+                                <input id="default-location-capacity" required type="number" min="1" step="1" value="100">
+                                <small>يمكن تعديل سعة اي مكان بعد انشائه</small>
+                            </label>
+                            <div id="location-generation-summary" class="generation-summary" aria-live="polite"></div>
+                        </div>
                     </div>
                 </article>
 
                 <article class="panel settings-section">
-                    <div class="step-label"><span>3</span> كيف يختار النظام مكان كل صندوق؟</div>
+                    <div class="step-label"><span>3</span> كيف يتم اختيار مكان الصندوق؟</div>
                     <div class="choice-grid">
                         <label class="choice-card recommended">
                             <input type="radio" name="allocation_strategy" value="DYNAMIC_RANDOM">
                             <span class="choice-check">✓</span>
                             <span class="recommendation">الاسهل</span>
                             <strong>تلقائي ومرن</strong>
-                            <small>يختار مكانا مناسبا تلقائيا حسب السعة</small>
+                            <small>حسب السعة المتاحة</small>
                         </label>
                         <label class="choice-card">
                             <input type="radio" name="allocation_strategy" value="NEAREST_AVAILABLE">
@@ -668,18 +735,15 @@
                 <div class="panel-heading">
                     <div>
                         <p class="eyebrow">خريطة التخزين</p>
-                        <h2>اماكن مخزنك الحقيقية</h2>
-                        <p class="panel-copy">اضف كل منطقة او رف مرة واحدة وحدد اقصى عدد قطع يشيله وقربه من البوابة</p>
+                        <h2>الاماكن الفعلية في المخزن</h2>
+                        <p class="panel-copy">تظهر هنا الاماكن التي انشأها التقسيم ويمكنك تعديل اي مكان او اضافة مكان منفرد</p>
                     </div>
-                </div>
-                <div class="location-help-note">
-                    النظام لا يعرف شكل باقي المخزن وحده كل مكان يظهر هنا هو مكان تمت اضافته في هذه الصفحة ولو وجدت اماكن A او B او C فهي عينات من النسخة القديمة ويمكنك تغييرها من زر تعديل
                 </div>
                 <form id="location-form" class="location-form">
                     <input id="location-id" type="hidden">
                     <label class="field">
-                        <span>اسم المكان</span>
-                        <input id="location-name" required type="text" placeholder="مثال رف قطع السباكة">
+                        <span>اسم المكان او مساره</span>
+                        <input id="location-name" required type="text" placeholder="مثال مبنى 1 / غرفة التبريد / رف 3">
                     </label>
                     <label class="field location-structure-field" data-location-field="zone">
                         <span>المنطقة</span>
@@ -694,7 +758,7 @@
                         <input id="location-rack" type="text" placeholder="01">
                     </label>
                     <label class="field location-structure-field" data-location-field="level">
-                        <span>المستوى</span>
+                        <span>الدور أو الجزء داخل الرف</span>
                         <input id="location-level" type="text" placeholder="01">
                     </label>
                     <label class="field location-structure-field" data-location-field="bin">
@@ -702,9 +766,9 @@
                         <input id="location-bin" type="text" placeholder="01">
                     </label>
                     <label class="field">
-                        <span>اقصى عدد قطع يشيله المكان</span>
+                        <span>اقصى عدد صناديق يشيله المكان</span>
                         <input id="location-capacity" required type="number" min="1" step="1" value="100">
-                        <small>مثال 100 يعني ان المكان كله يشيل 100 قطعة</small>
+                        <small>مثال 100 يعني ان المكان كله يشيل 100 صندوق</small>
                     </label>
                     <label class="field">
                         <span>ترتيب قرب المكان من البوابة</span>

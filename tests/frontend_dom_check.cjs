@@ -13,7 +13,12 @@ const i18nScript = fs.readFileSync(path.join(projectRoot, "dashboard", "i18n.js"
 const settings = {
     warehouse_id: "WH-01",
     warehouse_name: "Test Warehouse",
-    layout_type: "AISLE_RACK_LEVEL_BIN",
+    layout_type: "CUSTOM",
+    location_structure: [
+        { label: "ممر", count: 2 },
+        { label: "رف", count: 1 },
+    ],
+    default_location_capacity: 100,
     allocation_strategy: "ABC_SLOTTING",
     default_tracking_type: "CONTAINER",
     picking_strategy: "FIFO",
@@ -54,6 +59,22 @@ const location = {
     capacity_units: 100,
     current_units: 8,
     travel_rank: 1,
+    abc_classes: ["A", "B", "C"],
+    active: true,
+};
+
+const locationB = {
+    location_id: "LOC-B-1",
+    name: "Aisle B / Rack 1",
+    location_type: "STORAGE",
+    zone: "B",
+    aisle: "B",
+    rack: "1",
+    level: "1",
+    bin: "1",
+    capacity_units: 100,
+    current_units: 0,
+    travel_rank: 2,
     abc_classes: ["A", "B", "C"],
     active: true,
 };
@@ -114,7 +135,7 @@ const responses = {
                 receiving_units: 0,
                 strategy_title: "التسكين حسب حركة المنتج يعمل حاليا",
                 strategy_description: "حركة الخروج تحدد فئات A و B و C ثم توضع المنتجات الاسرع في اماكن اقرب وهناك ٠ صندوق يحتاج اعادة ترتيب",
-                settings_impact_message: "تم اعادة حساب التحليل حسب الاعدادات الحالية والصناديق الموجودة ستبقى في اماكنها حتى ينقلها شخص او جهاز متصل بينما كل عمليات الدخول الجديدة ستستخدم الطريقة الجديدة فورا",
+                settings_impact_message: "طريقة التوزيع المختارة ستطبق على الصناديق الجديدة.",
                 recommendations: [
                     {
                         priority: "LOW",
@@ -153,7 +174,7 @@ const responses = {
         recent_movements: [],
     },
     "/api/products": { products: [product] },
-    "/api/locations": { locations: [location] },
+    "/api/locations": { locations: [location, locationB] },
     "/api/stock-units": {
         stock_units: [
             {
@@ -161,6 +182,9 @@ const responses = {
                 sku: "ITEM-1",
                 tracking_type: "CONTAINER",
                 quantity: 8,
+                units_per_box: 12,
+                purchase_price_per_box: 100,
+                selling_price_per_box: 150,
                 status: "AVAILABLE",
                 location_id: "LOC-A-1",
             },
@@ -273,6 +297,11 @@ async function run() {
                 status: "success",
                 settings,
                 reallocation_tasks_created: 0,
+                location_generation: {
+                    total: body.location_structure
+                        .reduce((total, level) => total * level.count, 1),
+                    kept_with_stock: 0,
+                },
             });
         }
         if (parsed.pathname === "/api/locations" && method === "POST") {
@@ -293,6 +322,25 @@ async function run() {
                 status: "success",
                 location: savedLocation,
             }, 201);
+        }
+        if (parsed.pathname === "/api/box-relocations" && method === "POST") {
+            const body = JSON.parse(options.body);
+            const unit = responses["/api/stock-units"].stock_units.find(
+                (item) => item.unit_id === body.unit_id,
+            );
+            const fromLocationId = unit.location_id;
+            unit.location_id = body.to_location_id;
+            return jsonResponse({
+                status: "success",
+                message: `تم نقل الصندوق من ${fromLocationId} الى ${body.to_location_id}.`,
+                unit,
+                movement: {
+                    movement_type: "MOVE",
+                    unit_id: body.unit_id,
+                    from_location_id: fromLocationId,
+                    to_location_id: body.to_location_id,
+                },
+            });
         }
         const payload = responses[parsed.pathname];
         if (!payload) {
@@ -330,24 +378,106 @@ async function run() {
     assert.equal(window.document.querySelectorAll(".support-footer a").length, 2);
     assert.equal(window.document.querySelectorAll(".login-support a").length, 2);
     assert.equal(window.document.querySelector(".equipment-integration"), null);
+    assert.equal(window.document.querySelector("#connection-status"), null);
     assert.equal(window.document.body.textContent.includes("Equipment & robot integration"), false);
+    assert.equal(/Firebase|inventory_history|Firestore|collection/i.test(window.document.body.textContent), false);
     assert.equal(window.document.querySelector("#stat-on-hand").textContent, "٨");
     assert.equal(window.document.querySelector("#stat-boxes").textContent, "١");
     assert.match(window.document.querySelector("#warehouse-summary").textContent, /Test Warehouse/);
     assert.equal(window.document.querySelectorAll("#products-table-body tr").length, 1);
-    assert.equal(window.document.querySelectorAll("#locations-table-body tr").length, 1);
+    assert.equal(window.document.querySelectorAll("#locations-table-body tr").length, 2);
     assert.equal(window.document.querySelector("#analytics-space").textContent, "٨%");
     assert.equal(
         window.document.querySelector("#analytics-space-detail").textContent,
         "٨ قطعة من اجمالي سعة الاماكن المسجلة ١٠٠ قطعة",
     );
     assert.equal(window.document.querySelector("#analytics-placement-detail").textContent.includes("١ من ١"), true);
+    assert.equal(window.document.querySelector("#analytics-inventory").textContent, "٠ / ١");
+    assert.match(
+        window.document.querySelector("#analytics-inventory").closest(".analytics-card").textContent,
+        /منتجات قربت تخلص/,
+    );
     assert.equal(window.document.querySelector("#calculation-total-units").textContent, "٨ قطعة = ٨ قطعة في اماكن التخزين");
     assert.equal(window.document.querySelector("#calculation-capacity").textContent, "٨ ÷ ١٠٠ = ٨%");
     assert.equal(window.document.querySelector("#intelligence-score"), null);
     assert.equal(window.document.querySelector(".analytics-details"), null);
     assert.equal(window.document.querySelectorAll("#traffic-guidance-list .traffic-guidance-card").length, 1);
     assert.match(window.document.querySelector("#traffic-guidance-list").textContent, /Test item.*٨ قطعة/);
+    assert.equal(window.document.querySelector("#location-review-stored").textContent, "١");
+    assert.equal(window.document.querySelector("#location-review-waiting").textContent, "٠");
+
+    window.document.querySelector("#stock-units-table-body button").click();
+    assert.equal(window.document.querySelector("#relocation-box-input").value, "BOX-1");
+    assert.equal(
+        window.document.querySelector("#relocation-current-location").value,
+        "Aisle A / Rack 1",
+    );
+    assert.equal(
+        window.document.querySelector("#relocation-target-location").textContent.includes("LOC-A-1"),
+        false,
+    );
+    window.document.querySelector("#relocation-target-location").value = "LOC-B-1";
+    window.document.querySelector("#relocation-form").dispatchEvent(
+        new window.Event("submit", { bubbles: true, cancelable: true }),
+    );
+    await waitForUi(60);
+    const relocation = fetchCalls.findLast(
+        (call) => call.pathname === "/api/box-relocations" && call.method === "POST",
+    );
+    assert.equal(JSON.parse(relocation.body).unit_id, "BOX-1");
+    assert.equal(JSON.parse(relocation.body).to_location_id, "LOC-B-1");
+    assert.equal(responses["/api/stock-units"].stock_units[0].location_id, "LOC-B-1");
+
+    window.document.querySelector("#setting-name").value = "Updated Test Warehouse";
+    window.document.querySelector(
+        'input[name="allocation_strategy"][value="NEAREST_AVAILABLE"]',
+    ).checked = true;
+    const levelRows = window.document.querySelectorAll(".location-level-row");
+    levelRows[0].querySelector(".location-level-label").value = "مبنى";
+    levelRows[0].querySelector(".location-level-count").value = "2";
+    levelRows[1].querySelector(".location-level-label").value = "غرفة";
+    levelRows[1].querySelector(".location-level-count").value = "3";
+    window.document.querySelector("#settings-form").dispatchEvent(
+        new window.Event("submit", { bubbles: true, cancelable: true }),
+    );
+    await waitForUi(60);
+    const settingsSave = fetchCalls.findLast(
+        (call) => call.pathname === "/api/settings" && call.method === "POST",
+    );
+    assert.equal(JSON.parse(settingsSave.body).warehouse_name, "Updated Test Warehouse");
+    assert.equal(JSON.parse(settingsSave.body).allocation_strategy, "NEAREST_AVAILABLE");
+    assert.equal(JSON.parse(settingsSave.body).layout_type, "CUSTOM");
+    assert.deepEqual(
+        JSON.parse(settingsSave.body).location_structure,
+        [
+            { label: "مبنى", count: 2 },
+            { label: "غرفة", count: 3 },
+        ],
+    );
+    assert.equal(JSON.parse(settingsSave.body).default_location_capacity, 100);
+    assert.equal(window.document.querySelector("#setting-name").value, "Updated Test Warehouse");
+    assert.equal(
+        window.document.querySelector(
+            'input[name="allocation_strategy"][value="NEAREST_AVAILABLE"]',
+        ).checked,
+        true,
+    );
+    assert.match(
+        window.document.querySelector("#settings-result").textContent,
+        /6|٦/,
+    );
+    assert.match(
+        window.document.querySelector("#locations-table-body").textContent,
+        /Aisle A \/ Rack 1.*Aisle B \/ Rack 1/,
+    );
+    assert.match(
+        window.document.querySelector("#relocation-target-location").textContent,
+        /Aisle A \/ Rack 1.*Aisle B \/ Rack 1/,
+    );
+    window.document.querySelector("#reload-settings").click();
+    await waitForUi();
+    assert.equal(window.document.querySelector("#setting-name").value, "Updated Test Warehouse");
+
     window.document.querySelector("#locations-table-body button").click();
     assert.equal(window.document.querySelector("#location-name").value, "Aisle A / Rack 1");
     assert.equal(window.document.querySelector("#location-capacity").value, "100");
@@ -367,6 +497,10 @@ async function run() {
     assert.equal(window.document.querySelectorAll("#recommendations-list .recommendation-card").length, 1);
     assert.equal(window.document.querySelectorAll(".report-actions a").length, 2);
     assert.equal(window.document.querySelectorAll("#stock-units-table-body tr").length, 1);
+    assert.match(
+        window.document.querySelector("#stock-units-table-body").textContent,
+        /١٠٠ ج\.م.*١٥٠ ج\.م.*٥٠ ج\.م/,
+    );
     assert.equal(window.document.querySelector("#qr-batch-product").value, "ITEM-1");
     assert.equal(window.document.querySelector("#qr-batch-count").value, "100");
     assert.equal(window.document.querySelector("[data-access-key]"), null);
@@ -380,6 +514,12 @@ async function run() {
             .classList.contains("status-good"),
     );
     assert.equal(window.document.querySelectorAll(".language-selector").length, 2);
+    assert.equal(window.document.querySelectorAll(".location-level-row").length, 2);
+    assert.equal(
+        [...window.document.querySelectorAll(".location-structure-field")]
+            .every((field) => field.classList.contains("hidden")),
+        true,
+    );
 
     responses["/api/dashboard"].analytics.intelligence.placement_compliance_pct = 0;
     responses["/api/dashboard"].analytics.intelligence.compliant_box_count = 0;
@@ -402,17 +542,38 @@ async function run() {
     assert.equal(window.document.documentElement.lang, "en");
     assert.equal(window.document.documentElement.dir, "ltr");
     assert.match(window.document.querySelector(".main-nav").textContent, /Home/);
+    assert.match(
+        window.document.querySelector("#view-settings").textContent,
+        /Build your warehouse layout/,
+    );
+    assert.equal(window.document.querySelector("#stat-on-hand").textContent, "8");
+    assert.match(window.document.querySelector("#stat-on-hand-detail").textContent, /8 units in storage locations/);
+    assert.match(
+        window.document.querySelector("#analytics-inventory").closest(".analytics-card").textContent,
+        /Products close to running out/,
+    );
     assert.equal(/[\u0600-\u06ff]/.test(window.document.querySelector("#traffic-guidance-list").textContent), false);
     assert.equal(
         /[\u0600-\u06ff]/.test(window.document.querySelector("#recommendations-list").textContent),
         false,
         window.document.querySelector("#recommendations-list").textContent,
     );
+    assert.equal(
+        /[\u0600-\u06ff]/.test(window.document.querySelector("#view-dashboard").textContent),
+        false,
+        window.document.querySelector("#view-dashboard").textContent,
+    );
     languageSelector.value = "ar";
     languageSelector.dispatchEvent(new window.Event("change", { bubbles: true }));
     await waitForUi();
     assert.equal(window.document.documentElement.lang, "ar");
     assert.equal(window.document.documentElement.dir, "rtl");
+    assert.equal(window.document.querySelector("#stat-on-hand").textContent, "٨");
+    assert.match(window.document.querySelector(".main-nav").textContent, /الرئيسية/);
+    assert.match(
+        window.document.querySelector("#analytics-inventory").closest(".analytics-card").textContent,
+        /منتجات قربت تخلص/,
+    );
     assert.equal(window.document.querySelectorAll("#inventory-by-location-body tr").length, 1);
     assert.match(window.document.querySelector("#inventory-location-summary").textContent, /١ منتج.*١ صندوق.*٨ قطعة/);
 
@@ -450,7 +611,7 @@ async function run() {
     assert.ok(
         fetchCalls.some((call) => call.pathname === "/api/settings" && call.method === "POST"),
     );
-    assert.match(window.document.querySelector("#settings-result").textContent, /تم حفظ اعدادات المخزن/);
+    assert.match(window.document.querySelector("#settings-result").textContent, /تم حفظ التقسيم/);
     assert.match(window.document.querySelector("#warehouse-summary").textContent, /Updated Warehouse/);
 
     window.document.querySelector('[data-view="products"]').click();

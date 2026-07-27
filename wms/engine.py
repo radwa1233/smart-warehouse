@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import itertools
 import math
 import re
 from datetime import datetime, timezone
@@ -23,6 +24,7 @@ NON_EMPTY_STATUSES = {
     "PICKED",
     "QUARANTINE",
 }
+BOX_CAPACITY_TRACKING_TYPES = {"CONTAINER", "SERIAL"}
 
 
 def utc_now_iso() -> str:
@@ -56,6 +58,65 @@ def as_number(value, *, field: str, minimum: float | None = None) -> float:
 def clean_quantity(value: float) -> int | float:
     rounded = round(float(value), 4)
     return int(rounded) if rounded.is_integer() else rounded
+
+
+def location_capacity_footprint(
+    tracking_type: str | None,
+    quantity: float | int | None,
+) -> float:
+    """Return how much physical location capacity an inventory unit consumes.
+
+    Product quantities are still stored as pieces.  Location capacity, however,
+    is a count of physical boxes/containers for container-tracked inventory.
+    This keeps a box containing 12 pieces equal to *one* occupied place.
+    Quantity- and lot-tracked inventory continue to consume their numeric
+    quantity because they are not represented by one physical container.
+    """
+
+    parsed_quantity = float(quantity or 0)
+    if parsed_quantity <= 0:
+        return 0.0
+    normalized_tracking = str(tracking_type or "CONTAINER").strip().upper()
+    if normalized_tracking in BOX_CAPACITY_TRACKING_TYPES:
+        return 1.0
+    return parsed_quantity
+
+
+def location_occupancy_for_unit(unit: dict | None) -> float:
+    if not unit:
+        return 0.0
+    return location_capacity_footprint(
+        unit.get("tracking_type", "CONTAINER"),
+        unit.get("quantity", 0),
+    )
+
+
+def _move_occupancy_deltas(source_unit: dict, quantity: float) -> tuple[float, float]:
+    """Return source/destination capacity deltas for a move or pick.
+
+    A whole container moves one occupied box from A to B.  A partial split
+    leaves the original box in A and creates one new box in B, so only B gains
+    one occupied place.  Non-container tracking keeps the legacy quantity
+    semantics.
+    """
+
+    tracking_type = str(source_unit.get("tracking_type", "CONTAINER")).upper()
+    source_quantity = float(source_unit.get("quantity", 0) or 0)
+    if tracking_type in BOX_CAPACITY_TRACKING_TYPES:
+        whole_unit = quantity >= source_quantity - 0.0001
+        return (-1.0 if whole_unit else 0.0, 1.0)
+    return (-quantity, quantity)
+
+
+def _quantity_change_occupancy_delta(
+    tracking_type: str | None,
+    old_quantity: float,
+    new_quantity: float,
+) -> float:
+    normalized_tracking = str(tracking_type or "CONTAINER").strip().upper()
+    if normalized_tracking in BOX_CAPACITY_TRACKING_TYPES:
+        return float(int(new_quantity > 0.0001) - int(old_quantity > 0.0001))
+    return new_quantity - old_quantity
 
 
 def positive_integer(value, *, field: str, maximum: int | None = None) -> int:
@@ -127,9 +188,103 @@ def validate_settings(candidate: dict, current: dict) -> dict:
                 merged[key] = bool(rules[key])
         updated["capacity_rules"] = merged
 
+    if "location_structure" in candidate:
+        updated["location_structure"] = normalize_location_structure(
+            candidate["location_structure"]
+        )
+    if "default_location_capacity" in candidate:
+        updated["default_location_capacity"] = clean_quantity(
+            as_number(
+                candidate["default_location_capacity"],
+                field="default_location_capacity",
+                minimum=1,
+            )
+        )
+
     updated["config_version"] = int(current.get("config_version", 0)) + 1
     updated["updated_at"] = utc_now_iso()
     return updated
+
+
+def normalize_location_structure(value) -> list[dict]:
+    if not isinstance(value, list) or not value:
+        raise DomainError(
+            "اضف جزء واحدا على الاقل لعنوان المكان.",
+            code="INVALID_LOCATION_STRUCTURE",
+        )
+    if len(value) > 8:
+        raise DomainError(
+            "يمكن استخدام 8 اجزاء كحد اقصى لعنوان المكان.",
+            code="LOCATION_STRUCTURE_TOO_DEEP",
+        )
+
+    normalized = []
+    total_locations = 1
+    for index, raw_level in enumerate(value, start=1):
+        if not isinstance(raw_level, dict):
+            raise DomainError(
+                "بيانات جزء عنوان المكان غير صحيحة.",
+                code="INVALID_LOCATION_STRUCTURE",
+            )
+        label = " ".join(str(raw_level.get("label", "")).strip().split())
+        if not label:
+            raise DomainError(
+                f"اكتب اسم الجزء رقم {index}.",
+                code="LOCATION_LEVEL_LABEL_REQUIRED",
+            )
+        if len(label) > 50:
+            raise DomainError(
+                "اسم الجزء طويل جدا.",
+                code="LOCATION_LEVEL_LABEL_TOO_LONG",
+            )
+        count = positive_integer(
+            raw_level.get("count", 1),
+            field=f"location_level_{index}_count",
+            maximum=500,
+        )
+        total_locations *= count
+        if total_locations > 500:
+            raise DomainError(
+                "التقسيم سينشئ اكثر من 500 مكان. قلل الاعداد او انشئ كل جزء على حدة.",
+                code="TOO_MANY_GENERATED_LOCATIONS",
+                details={"maximum": 500},
+            )
+        normalized.append({"label": label, "count": count})
+    return normalized
+
+
+def expand_location_structure(structure: list[dict]) -> list[dict]:
+    normalized = normalize_location_structure(structure)
+    ranges = [range(1, level["count"] + 1) for level in normalized]
+    locations = []
+    for indexes in itertools.product(*ranges):
+        parts = []
+        key_parts = []
+        for level_position, (level, item_index) in enumerate(
+            zip(normalized, indexes),
+            start=1,
+        ):
+            count = level["count"]
+            width = max(2, len(str(count)))
+            suffix = f" {item_index:0{width}d}" if count > 1 else ""
+            parts.append(f"{level['label']}{suffix}")
+            key_parts.append(
+                f"{level_position}:{level['label'].casefold()}={item_index}"
+            )
+        locations.append(
+            {
+                "name": " / ".join(parts),
+                "structure_key": "|".join(key_parts),
+                "structure_parts": [
+                    {
+                        "label": level["label"],
+                        "number": item_index,
+                    }
+                    for level, item_index in zip(normalized, indexes)
+                ],
+            }
+        )
+    return locations
 
 
 def normalize_product(payload: dict, default_tracking_type: str, existing: dict | None = None) -> dict:
@@ -274,6 +429,18 @@ def normalize_location(payload: dict, existing: dict | None = None) -> dict:
         "current_volume": current_volume,
         "travel_rank": int(as_number(payload.get("travel_rank", current.get("travel_rank", 100)), field="travel_rank", minimum=0)),
         "abc_classes": classes,
+        "generated_by_structure": bool(
+            payload.get(
+                "generated_by_structure",
+                current.get("generated_by_structure", False),
+            )
+        ),
+        "structure_key": str(
+            payload.get("structure_key", current.get("structure_key", ""))
+        ).strip(),
+        "structure_parts": copy.deepcopy(
+            payload.get("structure_parts", current.get("structure_parts", []))
+        ),
         "active": bool(payload.get("active", current.get("active", True))),
         "updated_at": utc_now_iso(),
     }
@@ -589,7 +756,7 @@ def _add_financial_snapshot(
             "balance_after": clean_quantity(product.get("on_hand", 0)),
         }
     )
-    if technical_type not in {"RECEIVE", "SHIP", "RETURN"}:
+    if technical_type not in {"RECEIVE", "SHIP", "RETURN", "MOVE"}:
         return movement, None
 
     operation_type = movement["operation_type"]
@@ -742,9 +909,10 @@ def build_movement_plan(state: dict, command: dict, now: str | None = None) -> d
         product = product or _default_product(sku, tracking_type)
         unit_weight = float(product.get("unit_weight", 0) or 0)
         unit_volume = float(product.get("unit_volume", 0) or 0)
+        occupancy_delta = location_capacity_footprint(tracking_type, quantity)
         destination_location = _change_location_usage(
             destination_location,
-            quantity,
+            occupancy_delta,
             enforce_capacity,
             weight_delta=unit_weight * quantity,
             volume_delta=unit_volume * quantity,
@@ -854,16 +1022,20 @@ def build_movement_plan(state: dict, command: dict, now: str | None = None) -> d
 
         unit_weight = float(product.get("unit_weight", 0) or 0)
         unit_volume = float(product.get("unit_volume", 0) or 0)
+        source_occupancy_delta, destination_occupancy_delta = _move_occupancy_deltas(
+            source_unit,
+            quantity,
+        )
         source_location = _change_location_usage(
             source_location,
-            -quantity,
+            source_occupancy_delta,
             enforce_capacity=False,
             weight_delta=-(unit_weight * quantity),
             volume_delta=-(unit_volume * quantity),
         )
         destination_location = _change_location_usage(
             destination_location,
-            quantity,
+            destination_occupancy_delta,
             enforce_capacity,
             weight_delta=unit_weight * quantity,
             volume_delta=unit_volume * quantity,
@@ -900,7 +1072,7 @@ def build_movement_plan(state: dict, command: dict, now: str | None = None) -> d
         if not source_unit or not source_location:
             raise DomainError("وحدة المخزون أو موقعها غير موجود.", code="STOCK_UNIT_NOT_FOUND", status_code=404)
         source_status = source_unit.get("status")
-        if source_status not in {"PICKED", "AVAILABLE"}:
+        if source_status not in NON_EMPTY_STATUSES:
             raise DomainError("حالة الوحدة لا تسمح بالشحن.", code="UNIT_NOT_SHIPPABLE")
         quantity = as_number(command.get("quantity"), field="quantity", minimum=0.0001)
         source_quantity = as_number(source_unit.get("quantity"), field="source_quantity", minimum=0)
@@ -915,9 +1087,14 @@ def build_movement_plan(state: dict, command: dict, now: str | None = None) -> d
         product = product or _default_product(sku, source_unit.get("tracking_type", "CONTAINER"))
         unit_weight = float(product.get("unit_weight", 0) or 0)
         unit_volume = float(product.get("unit_volume", 0) or 0)
+        occupancy_delta = _quantity_change_occupancy_delta(
+            source_unit.get("tracking_type", "CONTAINER"),
+            source_quantity,
+            source_quantity - quantity,
+        )
         source_location = _change_location_usage(
             source_location,
-            -quantity,
+            occupancy_delta,
             enforce_capacity=False,
             weight_delta=-(unit_weight * quantity),
             volume_delta=-(unit_volume * quantity),
@@ -974,9 +1151,14 @@ def build_movement_plan(state: dict, command: dict, now: str | None = None) -> d
         product = product or _default_product(sku, source_unit.get("tracking_type", "CONTAINER"))
         unit_weight = float(product.get("unit_weight", 0) or 0)
         unit_volume = float(product.get("unit_volume", 0) or 0)
+        occupancy_delta = _quantity_change_occupancy_delta(
+            source_unit.get("tracking_type", "CONTAINER"),
+            old_quantity,
+            new_quantity,
+        )
         source_location = _change_location_usage(
             source_location,
-            delta,
+            occupancy_delta,
             enforce_capacity,
             weight_delta=unit_weight * delta,
             volume_delta=unit_volume * delta,
@@ -1027,10 +1209,14 @@ def _remaining_capacity(location: dict) -> float:
     return capacity - float(location.get("current_units", 0) or 0)
 
 
-def _location_can_fit(config: dict, product: dict, unit: dict, location: dict) -> bool:
+def location_can_fit(config: dict, product: dict, unit: dict, location: dict) -> bool:
     quantity = float(unit.get("quantity", 0) or 0)
+    capacity_footprint = location_occupancy_for_unit(unit)
     rules = config.get("capacity_rules", {})
-    if rules.get("enforce_units", True) and _remaining_capacity(location) < quantity:
+    if (
+        rules.get("enforce_units", True)
+        and _remaining_capacity(location) < capacity_footprint - 0.0001
+    ):
         return False
     if rules.get("enforce_weight", False):
         capacity = float(location.get("capacity_weight", 0) or 0)
@@ -1055,7 +1241,7 @@ def suggest_location(config: dict, product: dict, unit: dict, locations: list[di
         for location in locations
         if location.get("active", True)
         and location.get("location_type") == "STORAGE"
-        and _location_can_fit(config, product, unit, location)
+        and location_can_fit(config, product, unit, location)
     ]
     if not candidates:
         return None
@@ -1255,13 +1441,14 @@ def build_reallocation(
             }
         )
         quantity = float(unit.get("quantity", 0) or 0)
+        capacity_footprint = location_occupancy_for_unit(unit)
         unit_weight = float(product.get("unit_weight", 0) or 0)
         unit_volume = float(product.get("unit_volume", 0) or 0)
         source = projected_locations.get(unit.get("location_id"))
         if source:
             source["current_units"] = max(
                 0,
-                float(source.get("current_units", 0) or 0) - quantity,
+                float(source.get("current_units", 0) or 0) - capacity_footprint,
             )
             source["current_weight"] = max(
                 0,
@@ -1273,7 +1460,7 @@ def build_reallocation(
             )
         projected_target = projected_locations[target["location_id"]]
         projected_target["current_units"] = (
-            float(projected_target.get("current_units", 0) or 0) + quantity
+            float(projected_target.get("current_units", 0) or 0) + capacity_footprint
         )
         projected_target["current_weight"] = (
             float(projected_target.get("current_weight", 0) or 0) + unit_weight * quantity

@@ -14,23 +14,28 @@ const state = {
     activeOperation: "IN",
     scanned: null,
     scanner: null,
+    scannerStarting: false,
     scannerBusy: false,
-    lastScanValue: "",
-    lastScanAt: 0,
+    scannerSession: 0,
+    activeVisibleScan: "",
+    lastScanSeenAt: 0,
+    scanReleaseTimer: null,
+    scanCycleOperationId: "",
     refreshInFlight: false,
+    relocationUnitId: "",
 };
 
 const operations = {
     IN: {
         title: "دخول صندوق",
-        help: "امسح QR الصندوق وسيتم تسجيل المنتج والكمية واختيار المكان تلقائيا",
+        help: "امسح كود الصندوق",
         icon: "↓",
         className: "operation-in",
-        confirm: "",
+        confirm: "تسجيل دخول الصندوق",
     },
     OUT: {
         title: "خروج صندوق",
-        help: "امسح صندوقا موجودا داخل المخزن وسيتم خصم كميته كاملة تلقائيا",
+        help: "امسح كود الصندوق الموجود داخل المخزن",
         icon: "↑",
         className: "operation-out",
         confirm: "",
@@ -48,12 +53,14 @@ const movementLabels = {
     IN: "دخول",
     OUT: "خروج",
     RETRIEVE: "مرتجع",
+    MOVE: "نقل مكان",
     RECEIVE: "دخول",
     SHIP: "خروج",
     RETURN: "مرتجع",
 };
 
 const layoutLabels = {
+    CUSTOM: "تقسيم المخزن",
     ZONE_ONLY: "مناطق فقط",
     AISLE_RACK_BIN: "ممر ورف وخانة",
     AISLE_RACK_LEVEL_BIN: "ارفف متعددة المستويات",
@@ -65,6 +72,7 @@ const strategyLabels = {
     NEAREST_AVAILABLE: "اقرب مكان متاح",
     ABC_SLOTTING: "حسب حركة البيع والخروج",
     FIXED_SLOTTING: "مكان ثابت لكل منتج",
+    MANUAL: "المكان الذي اخترته",
 };
 
 const statusLabels = {
@@ -92,7 +100,7 @@ const errorMessages = {
     INVALID_QR_SIGNATURE: "كود QR غير صحيح او تم تغييره",
     STOCK_UNIT_NOT_FOUND: "الصندوق غير متاح لهذه العملية حاليا",
     STOCK_UNIT_ALREADY_EXISTS: "الصندوق موجود داخل المخزن بالفعل",
-    UNIT_NOT_SHIPPABLE: "الصندوق غير جاهز للخروج",
+    UNIT_NOT_SHIPPABLE: "لا يمكن إخراج هذا الصندوق لأنه غير موجود داخل المخزن",
     UNIT_ALREADY_OUT: "الصندوق خارج المخزن بالفعل",
     UNIT_NOT_SHIPPED: "يمكن تسجيل المرتجع لصندوق خرج من قبل فقط",
     CONTAINER_QUANTITY_MISMATCH: "كمية الصندوق لا تطابق العدد الثابت المسجل للمنتج",
@@ -105,7 +113,15 @@ const errorMessages = {
     PRODUCT_NOT_FOUND: "اضف المنتج اولا قبل انشاء ملصقات الصناديق",
     PRODUCT_NOT_CONTAINER_TRACKED: "يمكن انشاء دفعات QR للمنتجات المتتبعة بالصناديق فقط",
     NUMBER_OUT_OF_RANGE: "الرقم خارج النطاق المسموح",
+    INVALID_LOCATION_STRUCTURE: "اضف جزء واحدا على الاقل لعنوان المكان",
+    LOCATION_STRUCTURE_TOO_DEEP: "يمكن استخدام 8 اجزاء كحد اقصى لعنوان المكان",
+    LOCATION_LEVEL_LABEL_REQUIRED: "اكتب اسما لكل جزء في عنوان المكان",
+    LOCATION_LEVEL_LABEL_TOO_LONG: "اسم الجزء طويل جدا",
+    TOO_MANY_GENERATED_LOCATIONS: "عدد الاماكن اكبر من 500 قلل الاعداد",
     RETURN_REASON_REQUIRED: "اكتب سبب المرتجع",
+    LOCATION_CAPACITY_EXCEEDED: "المكان المختار ممتلئ اختر مكانا آخر",
+    INVALID_RELOCATION_DESTINATION: "مكان التخزين المختار غير موجود او غير نشط",
+    RELOCATION_REQUIRES_STORAGE: "اختر مكان تخزين فعليا للصندوق",
 };
 
 function byId(id) {
@@ -138,6 +154,19 @@ function formatDate(value) {
 function friendlyError(payload, status) {
     if (payload?.error && errorMessages[payload.error]) return errorMessages[payload.error];
     if (status === 401) return errorMessages.UNAUTHORIZED;
+    if (
+        status >= 400
+        && status < 500
+        && typeof payload?.message === "string"
+        && payload.message.trim()
+    ) {
+        return payload.message.trim();
+    }
+    if (payload?.error === "INTERNAL_SERVER_ERROR") {
+        return payload.reference
+            ? `حصل خطأ في السيرفر رقم ${payload.reference}`
+            : "حصل خطأ في السيرفر حاول مرة اخرى";
+    }
     return "تعذر تنفيذ العملية راجع البيانات وحاول مرة اخرى";
 }
 
@@ -157,7 +186,19 @@ async function api(path, options = {}) {
         headers.set("Content-Type", "application/json");
         body = JSON.stringify(body);
     }
-    const response = await fetch(path, { ...options, headers, body });
+
+    // Dashboard refreshes must always request current Firebase data instead of
+    // reusing a cached browser/proxy response.
+    const method = String(options.method || "GET").toUpperCase();
+    let requestPath = path;
+    const fetchOptions = { ...options, headers, body };
+    if (method === "GET") {
+        const separator = requestPath.includes("?") ? "&" : "?";
+        requestPath = `${requestPath}${separator}_refresh=${Date.now()}`;
+        fetchOptions.cache = "no-store";
+    }
+
+    const response = await fetch(requestPath, fetchOptions);
     let payload;
     try {
         payload = await response.json();
@@ -246,6 +287,7 @@ function selectedLayout() {
 
 function updateLocationFieldVisibility() {
     const visibleFields = {
+        CUSTOM: new Set(),
         ZONE_ONLY: new Set(["zone"]),
         FLOOR_STORAGE: new Set(["zone"]),
         AISLE_RACK_BIN: new Set(["aisle", "rack", "bin"]),
@@ -259,20 +301,150 @@ function updateLocationFieldVisibility() {
     });
 }
 
+function legacyLocationStructure(layoutType) {
+    const labels = {
+        ZONE_ONLY: ["منطقة"],
+        FLOOR_STORAGE: ["منطقة ارضية"],
+        AISLE_RACK_BIN: ["ممر", "رف", "خانة"],
+        AISLE_RACK_LEVEL_BIN: ["ممر", "رف", "مستوى", "خانة"],
+    }[layoutType];
+    return (labels || ["مكان"]).map((label) => ({ label, count: 1 }));
+}
+
+function createLocationLevelRow(level = { label: "", count: 1 }) {
+    const row = document.createElement("div");
+    row.className = "location-level-row";
+
+    const order = document.createElement("span");
+    order.className = "location-level-number";
+
+    const labelField = document.createElement("label");
+    labelField.className = "field";
+    const labelTitle = document.createElement("span");
+    labelTitle.className = "location-level-mobile-label";
+    labelTitle.textContent = "اسم الجزء";
+    const labelInput = document.createElement("input");
+    labelInput.className = "location-level-label";
+    labelInput.required = true;
+    labelInput.type = "text";
+    labelInput.maxLength = 50;
+    labelInput.placeholder = "مثال ممر او رف او خانة";
+    labelInput.value = level.label || "";
+    labelField.append(labelTitle, labelInput);
+
+    const countField = document.createElement("label");
+    countField.className = "field";
+    const countTitle = document.createElement("span");
+    countTitle.className = "location-level-mobile-label";
+    countTitle.textContent = "كام واحد؟";
+    const countInput = document.createElement("input");
+    countInput.className = "location-level-count";
+    countInput.required = true;
+    countInput.type = "number";
+    countInput.min = "1";
+    countInput.max = "500";
+    countInput.step = "1";
+    countInput.value = String(Math.max(1, Number(level.count || 1)));
+    countField.append(countTitle, countInput);
+
+    const removeButton = document.createElement("button");
+    removeButton.type = "button";
+    removeButton.className = "button button-secondary button-small remove-location-level";
+    removeButton.textContent = "حذف";
+    removeButton.addEventListener("click", () => {
+        row.remove();
+        if (!byId("location-levels").children.length) {
+            byId("location-levels").append(createLocationLevelRow());
+        }
+        updateLocationLevelNumbers();
+        updateLocationGenerationSummary();
+    });
+    [labelInput, countInput].forEach((input) => {
+        input.addEventListener("input", updateLocationGenerationSummary);
+    });
+    row.append(order, labelField, countField, removeButton);
+    return row;
+}
+
+function updateLocationLevelNumbers() {
+    [...byId("location-levels").querySelectorAll(".location-level-row")].forEach(
+        (row, index) => {
+            row.querySelector(".location-level-number").textContent = number(index + 1);
+        },
+    );
+}
+
+function locationStructureFromForm() {
+    return [...byId("location-levels").querySelectorAll(".location-level-row")].map((row) => ({
+        label: row.querySelector(".location-level-label").value.trim(),
+        count: Math.max(1, Number(row.querySelector(".location-level-count").value || 1)),
+    }));
+}
+
+function structureExample(structure) {
+    return structure
+        .filter((level) => level.label)
+        .map((level) => `${level.label}${level.count > 1 ? " 01" : ""}`)
+        .join(" / ");
+}
+
+function updateLocationGenerationSummary() {
+    const structure = locationStructureFromForm();
+    const total = structure.reduce(
+        (value, level) => value * Math.max(1, Number(level.count || 1)),
+        1,
+    );
+    const summary = byId("location-generation-summary");
+    const example = structureExample(structure);
+    const english = window.wmsLanguage === "en";
+    summary.classList.toggle("error", total > 500);
+    if (total > 500) {
+        summary.textContent = english
+            ? `This setup creates ${number(total)} locations. The maximum is 500.`
+            : `التقسيم ده هينشئ ${number(total)} مكان والحد الاقصى 500`;
+        return;
+    }
+    summary.textContent = english
+        ? `${number(total)} actual storage locations will be created${example ? `. Example: ${example}` : ""}`
+        : `هيتم انشاء ${number(total)} مكان تخزين فعلي${example ? ` مثال ${example}` : ""}`;
+}
+
+function renderLocationStructure(settings) {
+    const structure = settings.location_structure?.length
+        ? settings.location_structure
+        : legacyLocationStructure(settings.layout_type);
+    const signature = JSON.stringify(structure);
+    const container = byId("location-levels");
+    if (container.dataset.savedStructure !== signature || !container.children.length) {
+        container.replaceChildren(...structure.map((level) => createLocationLevelRow(level)));
+        container.dataset.savedStructure = signature;
+    }
+    updateLocationLevelNumbers();
+    const savedCapacity = String(
+        Math.max(1, Number(settings.default_location_capacity || 100)),
+    );
+    if (container.dataset.savedCapacity !== savedCapacity) {
+        byId("default-location-capacity").value = savedCapacity;
+        container.dataset.savedCapacity = savedCapacity;
+    }
+    updateLocationGenerationSummary();
+}
+
 function renderSettings(settings) {
     if (!settings) return;
     state.settings = settings;
-    setText("warehouse-summary", `${settings.warehouse_name} · متصل`);
+    setText("warehouse-summary", settings.warehouse_name);
     setText("settings-version", `الاصدار ${settings.config_version ?? "—"}`);
     setText("settings-status", settings.status === "ACTIVE" ? "جاهز" : "جار التحديث");
     byId("settings-status").className = `badge ${settings.status === "ACTIVE" ? "success" : "warning"}`;
     byId("setting-name").value = settings.warehouse_name || "";
-    const layout = document.querySelector(`input[name="layout_type"][value="${settings.layout_type}"]`);
+    const layout = document.querySelector('input[name="layout_type"][value="CUSTOM"]');
     const allocation = document.querySelector(
         `input[name="allocation_strategy"][value="${settings.allocation_strategy}"]`,
     );
     if (layout) layout.checked = true;
     if (allocation) allocation.checked = true;
+    renderLocationStructure(settings);
     updateLocationFieldVisibility();
 }
 
@@ -398,6 +570,87 @@ function renderTrafficGuidance(products, locations) {
     );
 }
 
+function renderLocationReview() {
+    const activeBoxes = state.stockUnits.filter((unit) => (
+        Number(unit.quantity || 0) > 0
+        && !["SHIPPED", "EMPTY"].includes(unit.status)
+    ));
+    const locationsById = new Map(state.locations.map((location) => [location.location_id, location]));
+    const productsBySku = new Map(state.products.map((product) => [product.sku, product]));
+    const storedBoxes = activeBoxes.filter((unit) => (
+        locationsById.get(unit.location_id)?.location_type === "STORAGE"
+    ));
+    const waitingBoxes = activeBoxes.filter((unit) => (
+        !unit.location_id
+        || unit.status === "RECEIVED"
+        || locationsById.get(unit.location_id)?.location_type === "RECEIVING"
+    ));
+    const mismatchedBoxes = storedBoxes.filter((unit) => {
+        const fixedLocation = productsBySku.get(unit.sku)?.fixed_location_id;
+        return fixedLocation && fixedLocation !== unit.location_id;
+    });
+
+    setText("location-review-stored", number(storedBoxes.length));
+    setText(
+        "location-review-stored-detail",
+        storedBoxes.length ? "صناديق موجودة في اماكن تخزين فعلية" : "لا توجد صناديق مخزنة بعد",
+    );
+    setAnalyticsCardStatus("location-review-stored", storedBoxes.length ? "good" : "neutral");
+
+    setText("location-review-waiting", number(waitingBoxes.length));
+    setText(
+        "location-review-waiting-detail",
+        waitingBoxes.length ? "صناديق في الاستلام وتحتاج مكان تخزين" : "لا توجد صناديق تنتظر مكانا",
+    );
+    setAnalyticsCardStatus("location-review-waiting", waitingBoxes.length ? "warning" : "good");
+
+    setText("location-review-mismatch", number(mismatchedBoxes.length));
+    setText(
+        "location-review-mismatch-detail",
+        mismatchedBoxes.length ? "صناديق في مكان مختلف عن المكان الثابت للمنتج" : "لا يوجد صندوق في مكان مخالف",
+    );
+    setAnalyticsCardStatus("location-review-mismatch", mismatchedBoxes.length ? "warning" : "good");
+
+    const groups = new Map();
+    storedBoxes.forEach((unit) => {
+        const current = groups.get(unit.location_id) || { boxes: 0, quantity: 0 };
+        current.boxes += 1;
+        current.quantity += Number(unit.quantity || 0);
+        groups.set(unit.location_id, current);
+    });
+    const container = byId("location-review-list");
+    const entries = [...groups.entries()].sort(([left], [right]) => left.localeCompare(right));
+    if (!entries.length) {
+        const empty = document.createElement("div");
+        empty.className = "traffic-guidance-empty";
+        empty.textContent = "لا توجد صناديق داخل اماكن التخزين حاليا";
+        container.replaceChildren(empty);
+        return;
+    }
+    container.replaceChildren(
+        ...entries.map(([locationId, details]) => {
+            const location = locationsById.get(locationId);
+            const card = document.createElement("article");
+            card.className = "location-review-item";
+            const title = document.createElement("h4");
+            title.textContent = location ? storageLocationName(location) : locationId;
+            const detail = document.createElement("p");
+            detail.textContent = `${number(details.boxes)} صندوق · ${number(details.quantity)} قطعة`;
+            const button = document.createElement("button");
+            button.type = "button";
+            button.className = "button button-secondary button-small";
+            button.textContent = "عرض الصناديق في هذا المكان";
+            button.addEventListener("click", () => {
+                showView("inventory");
+                byId("inventory-location-filter").value = locationId;
+                renderInventoryByLocation();
+            });
+            card.append(title, detail, button);
+            return card;
+        }),
+    );
+}
+
 function renderAnalytics(data) {
     const analytics = data.analytics || {};
     const intelligence = analytics.intelligence || {};
@@ -405,12 +658,11 @@ function renderAnalytics(data) {
     const financials = analytics.financials || {};
     const products = analytics.products || [];
     const reorderCount = Number(analytics.reorder_product_count || 0);
-    const healthyProductCount = Math.max(0, products.length - reorderCount);
     const hasOperationalData = intelligence.has_operational_data !== false;
     setText("analytics-space", `${number(space.utilization_pct)}%`);
     setText(
         "analytics-space-detail",
-        `${number(space.used)} قطعة من اجمالي سعة الاماكن المسجلة ${number(space.capacity)} قطعة`,
+        `${number(space.used)} صندوق من اجمالي سعة الاماكن المسجلة ${number(space.capacity)} صندوق`,
     );
     setMeter("analytics-space-meter", space.utilization_pct);
     if (!hasOperationalData || Number(space.capacity || 0) <= 0) {
@@ -442,22 +694,22 @@ function renderAnalytics(data) {
     } else {
         setAnalyticsCardStatus("analytics-placement", "danger");
     }
-    setText("analytics-inventory", `${number(healthyProductCount)} / ${number(products.length)}`);
+    setText("analytics-inventory", `${number(reorderCount)} / ${number(products.length)}`);
     setText(
         "analytics-inventory-detail",
         reorderCount
             ? `${number(reorderCount)} منتج وصل للحد الذي يحتاج طلب شراء`
-            : "لا يوجد منتج قريب من النفاد",
+            : "مفيش منتجات قربت تخلص",
     );
     setMeter(
         "analytics-inventory-meter",
-        products.length ? (healthyProductCount / products.length) * 100 : 0,
+        products.length ? (reorderCount / products.length) * 100 : 0,
     );
     if (!hasOperationalData || !products.length) {
         setAnalyticsCardStatus("analytics-inventory", "neutral");
     } else if (!reorderCount) {
         setAnalyticsCardStatus("analytics-inventory", "good");
-    } else if (!healthyProductCount) {
+    } else if (reorderCount >= products.length) {
         setAnalyticsCardStatus("analytics-inventory", "danger");
     } else {
         setAnalyticsCardStatus("analytics-inventory", "warning");
@@ -505,7 +757,7 @@ function renderAnalytics(data) {
 
     const stats = data.stats || {};
     const stockParts = [
-        `${number(space.used)} قطعة في اماكن التخزين`,
+        Number(stats.available || 0) ? `${number(stats.available)} قطعة متاحة` : "",
         Number(stats.receiving || 0) ? `${number(stats.receiving)} في الاستلام` : "",
         Number(stats.quarantine || 0) ? `${number(stats.quarantine)} مرتجع` : "",
         Number(stats.picked || 0) ? `${number(stats.picked)} جاهز للخروج` : "",
@@ -516,7 +768,7 @@ function renderAnalytics(data) {
     );
     setText(
         "calculation-capacity",
-        `${number(space.used)} ÷ ${number(space.capacity)} = ${number(space.utilization_pct)}%`,
+        `${number(space.used)} صندوق ÷ ${number(space.capacity)} صندوق = ${number(space.utilization_pct)}%`,
     );
     setText(
         "calculation-placement",
@@ -533,6 +785,7 @@ function renderAnalytics(data) {
 
     renderRecommendations(intelligence.recommendations || []);
     renderTrafficGuidance(analytics.products || [], analytics.locations || []);
+    renderLocationReview();
 
     setText("analytics-stock-cost", money(financials.stock_purchase_value));
     setText("analytics-stock-sales", money(financials.stock_selling_value));
@@ -556,10 +809,8 @@ function renderDashboard(data) {
     ).length;
     setText("stat-on-hand", number(stats.on_hand));
     const stockDetailParts = [
-        `${number(data.analytics?.space?.used || 0)} قطعة في اماكن التخزين`,
-        Number(stats.receiving || 0) ? `${number(stats.receiving)} في الاستلام` : "",
-        Number(stats.quarantine || 0) ? `${number(stats.quarantine)} مرتجع` : "",
-        Number(stats.picked || 0) ? `${number(stats.picked)} جاهز للخروج` : "",
+        `${number(boxesInStock)} صندوق داخل المخزن`,
+        `${number(stats.on_hand)} قطعة اجمالا`,
     ].filter(Boolean);
     setText("stat-on-hand-detail", stockDetailParts.join(" · ") || "لا توجد قطع داخل المخزن");
     setText("stat-boxes", number(boxesInStock));
@@ -589,7 +840,7 @@ function renderDashboard(data) {
                 movement.unit_id,
                 movement.sku,
                 number(movement.quantity),
-                movement.operator_id || "النظام",
+                movement.operator_id || "غير مسجل",
                 formatDate(movement.occurred_at),
             ]),
         ),
@@ -625,7 +876,9 @@ function renderProducts() {
                 number(product.generated_label_count || 0),
                 number(product.on_hand),
                 trafficBadge(analyticsBySku.get(product.sku)),
-                product.fixed_location_id || "غير محدد",
+                product.fixed_location_id
+                    ? storageLocationLabel(product.fixed_location_id)
+                    : "غير محدد",
                 editButton,
             ]);
         }),
@@ -679,6 +932,53 @@ function automaticClassesForRank(rank) {
     return "B,C";
 }
 
+function storageLocationAddress(location) {
+    if (!location) return "";
+    if (location.location_type !== "STORAGE") {
+        return String(location.name || location.location_id || "").trim();
+    }
+    const layout = selectedLayout();
+    const english = window.wmsLanguage === "en";
+    const zone = String(location.zone || "").trim();
+    const aisle = String(location.aisle || "").trim();
+    const rack = String(location.rack || "").trim();
+    const level = String(location.level || "").trim();
+    const bin = String(location.bin || "").trim();
+    if (layout === "CUSTOM") {
+        return String(location.name || location.location_id || "").trim();
+    }
+    if (layout === "ZONE_ONLY") {
+        return zone ? `${english ? "Zone" : "منطقة"} ${zone}` : "";
+    }
+    if (layout === "FLOOR_STORAGE") {
+        return zone ? `${english ? "Floor area" : "منطقة ارضية"} ${zone}` : "";
+    }
+    const parts = [];
+    if (aisle) parts.push(`${english ? "Aisle" : "ممر"} ${aisle}`);
+    if (rack) parts.push(`${english ? "Rack" : "رف"} ${rack}`);
+    if (layout === "AISLE_RACK_LEVEL_BIN" && level) {
+        parts.push(`${english ? "Level" : "مستوى"} ${level}`);
+    }
+    if (bin) parts.push(`${english ? "Bin" : "خانة"} ${bin}`);
+    return parts.join(" / ");
+}
+
+function storageLocationName(location) {
+    if (!location) return "";
+    const name = String(location.name || "").trim();
+    const address = storageLocationAddress(location);
+    const looksLikeOldAddress = (
+        name === location.location_id
+        || (
+            name.includes("/")
+            && /(aisle|rack|level|bin|ممر|رف|مستوى|خانة|^[a-z]\d)/i.test(name)
+        )
+    );
+    if (!address) return name || location.location_id || "";
+    if (name && !looksLikeOldAddress && name !== address) return `${name} — ${address}`;
+    return address;
+}
+
 function renderLocations() {
     const storageLocations = state.locations.filter(
         (location) => location.location_type === "STORAGE" && location.active !== false,
@@ -696,8 +996,8 @@ function renderLocations() {
             editButton.textContent = "تعديل";
             editButton.addEventListener("click", () => startLocationEdit(location.location_id));
             return tableRow([
-                location.name || location.location_id,
-                `${number(location.current_units)} من ${Number(location.capacity_units) > 0 ? number(location.capacity_units) : "غير محدودة"} قطعة`,
+                storageLocationName(location),
+                `${number(location.current_units)} من ${Number(location.capacity_units) > 0 ? number(location.capacity_units) : "غير محدودة"} صندوق`,
                 locationProximityLabel(location.travel_rank),
                 editButton,
             ]);
@@ -754,7 +1054,7 @@ function updateFixedLocationOptions() {
         .map((location) => {
             const option = document.createElement("option");
             option.value = location.location_id;
-            option.textContent = `${location.location_id} — ${location.name}`;
+            option.textContent = storageLocationName(location);
             return option;
         });
     select.replaceChildren(placeholder, ...options);
@@ -771,18 +1071,43 @@ function renderInventory() {
     });
     const tbody = byId("stock-units-table-body");
     if (!units.length) {
-        emptyTable(tbody, 5, query ? "لا توجد صناديق مطابقة" : "لم يتم استلام صناديق بعد");
+        emptyTable(tbody, 9, query ? "لا توجد صناديق مطابقة" : "لم يتم استلام صناديق بعد");
     } else {
         tbody.replaceChildren(
-            ...units.map((unit) =>
-                tableRow([
+            ...units.map((unit) => {
+                const product = state.products.find((item) => item.sku === unit.sku);
+                const purchasePrice = Number(
+                    unit.purchase_price_per_box
+                    ?? product?.purchase_price_per_box
+                    ?? 0,
+                );
+                const sellingPrice = Number(
+                    unit.selling_price_per_box
+                    ?? product?.selling_price_per_box
+                    ?? 0,
+                );
+                const moveButton = document.createElement("button");
+                moveButton.type = "button";
+                moveButton.className = "button button-secondary button-small";
+                moveButton.textContent = "نقل مكان";
+                const canMove = Number(unit.quantity || 0) > 0
+                    && !["SHIPPED", "EMPTY"].includes(unit.status);
+                moveButton.disabled = !canMove;
+                if (canMove) {
+                    moveButton.addEventListener("click", () => prepareRelocation(unit.unit_id));
+                }
+                return tableRow([
                     unit.unit_id,
                     unit.sku,
                     number(unit.quantity),
+                    money(purchasePrice),
+                    money(sellingPrice),
+                    money(sellingPrice - purchasePrice),
                     statusBadge(unit.status),
-                    unit.location_id,
-                ]),
-            ),
+                    storageLocationLabel(unit.location_id),
+                    moveButton,
+                ]);
+            }),
         );
     }
     const historyBody = byId("inventory-history-table-body");
@@ -800,13 +1125,132 @@ function renderInventory() {
                 money(item.purchase_price_per_box),
                 money(item.selling_price_per_box),
                 number(item.balance_after),
-                item.operator_id || "النظام",
+                item.operator_id || "غير مسجل",
                 item.reason || "—",
             ]),
             ),
         );
     }
     renderInventoryByLocation();
+}
+
+function storageLocationLabel(locationId) {
+    const location = state.locations.find((item) => item.location_id === locationId);
+    return location ? storageLocationName(location) : (locationId || "لم يحدد بعد");
+}
+
+function updateRelocationLocationOptions() {
+    const select = byId("relocation-target-location");
+    if (!select) return;
+    const current = select.value;
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "اختر المكان الجديد";
+    const options = state.locations
+        .filter((location) => location.location_type === "STORAGE" && location.active !== false)
+        .sort((a, b) => storageLocationName(a).localeCompare(storageLocationName(b)))
+        .map((location) => {
+            const option = document.createElement("option");
+            option.value = location.location_id;
+            option.textContent = storageLocationName(location);
+            return option;
+        });
+    select.replaceChildren(placeholder, ...options);
+    if (current && options.some((option) => option.value === current)) select.value = current;
+}
+
+function prepareRelocation(unitId) {
+    const unit = state.stockUnits.find((item) => item.unit_id === unitId);
+    const resultBox = byId("relocation-result");
+    if (!unit || Number(unit.quantity || 0) <= 0 || ["SHIPPED", "EMPTY"].includes(unit.status)) {
+        resultBox.className = "result-box error";
+        resultBox.textContent = "اختر صندوقا موجودا داخل المخزن لنقل مكانه";
+        resultBox.classList.remove("hidden");
+        return;
+    }
+    state.relocationUnitId = unit.unit_id;
+    byId("relocation-box-input").value = unit.unit_id;
+    byId("relocation-current-location").value = storageLocationLabel(unit.location_id);
+    updateRelocationLocationOptions();
+    byId("relocation-target-location").value = "";
+    byId("relocation-reason").value = "";
+    resultBox.classList.add("hidden");
+    byId("relocation-target-location").focus();
+    byId("relocation-form").closest(".relocation-panel")?.scrollIntoView?.({
+        behavior: "smooth",
+        block: "center",
+    });
+}
+
+async function resolveRelocationBox() {
+    const value = byId("relocation-box-input").value.trim();
+    const resultBox = byId("relocation-result");
+    if (!value) {
+        resultBox.className = "result-box error";
+        resultBox.textContent = "امسح QR الصندوق او اكتب كوده اولا";
+        resultBox.classList.remove("hidden");
+        return;
+    }
+    try {
+        const result = await api("/api/scan/resolve", {
+            method: "POST",
+            body: { qr_code: value },
+        });
+        prepareRelocation(result.entity_id);
+    } catch (error) {
+        resultBox.className = "result-box error";
+        resultBox.textContent = error.message;
+        resultBox.classList.remove("hidden");
+    }
+}
+
+async function submitRelocation(event) {
+    event.preventDefault();
+    const resultBox = byId("relocation-result");
+    const button = byId("confirm-relocation");
+    if (!state.relocationUnitId) {
+        resultBox.className = "result-box error";
+        resultBox.textContent = "اقرأ الصندوق اولا ثم اختر المكان الجديد";
+        resultBox.classList.remove("hidden");
+        return;
+    }
+    const toLocationId = byId("relocation-target-location").value;
+    if (!toLocationId) {
+        resultBox.className = "result-box error";
+        resultBox.textContent = "اختر المكان الجديد";
+        resultBox.classList.remove("hidden");
+        return;
+    }
+    button.disabled = true;
+    button.textContent = "جار النقل";
+    try {
+        const result = await api("/api/box-relocations", {
+            method: "POST",
+            body: {
+                unit_id: state.relocationUnitId,
+                to_location_id: toLocationId,
+                operation_id: state.scanCycleOperationId || newOperationId(),
+                reason: byId("relocation-reason").value.trim(),
+            },
+        });
+        resultBox.className = "result-box success";
+        resultBox.textContent = `${result.message} الكمية لم تتغير.`;
+        resultBox.classList.remove("hidden");
+        toast("تم نقل الصندوق", "success");
+        await loadAll();
+        state.relocationUnitId = "";
+        byId("relocation-box-input").value = "";
+        byId("relocation-current-location").value = "";
+        byId("relocation-target-location").value = "";
+        byId("relocation-reason").value = "";
+    } catch (error) {
+        resultBox.className = "result-box error";
+        resultBox.textContent = error.message;
+        resultBox.classList.remove("hidden");
+    } finally {
+        button.disabled = false;
+        button.textContent = "تأكيد نقل الصندوق";
+    }
 }
 
 function updateInventoryLocationOptions() {
@@ -834,9 +1278,7 @@ function updateInventoryLocationOptions() {
             const location = knownLocations.get(locationId);
             const option = document.createElement("option");
             option.value = locationId;
-            option.textContent = location
-                ? `${location.location_id} — ${location.name}`
-                : locationId;
+            option.textContent = location ? storageLocationName(location) : locationId;
             return option;
         });
     select.replaceChildren(allOption, ...options);
@@ -849,7 +1291,7 @@ function renderInventoryByLocation() {
     const locationNames = new Map(
         state.locations.map((location) => [
             location.location_id,
-            `${location.location_id} — ${location.name}`,
+            storageLocationName(location),
         ]),
     );
     const grouped = new Map();
@@ -925,10 +1367,11 @@ function updateQrProducts() {
 }
 
 async function loadAll() {
-    if (state.refreshInFlight || !state.appStarted) return;
+    if (state.refreshInFlight || !state.appStarted) return false;
     state.refreshInFlight = true;
+    let loaded = false;
     try {
-        const [health, dashboard, products, locations, stockUnits, history] = await Promise.all([
+        const [, dashboard, products, locations, stockUnits, history] = await Promise.all([
             api("/api/health"),
             api("/api/dashboard"),
             api("/api/products"),
@@ -940,28 +1383,68 @@ async function loadAll() {
         state.locations = locations.locations || [];
         state.stockUnits = stockUnits.stock_units || [];
         state.inventoryHistory = history.inventory_history || [];
-        updateInventoryLocationOptions();
         renderDashboard(dashboard);
+        updateInventoryLocationOptions();
+        updateRelocationLocationOptions();
         renderProducts();
         renderLocations();
         renderInventory();
         updateQrProducts();
         updateFixedLocationOptions();
-        const connection = byId("connection-status");
-        connection.className = "connection online";
-        connection.lastElementChild.textContent = health.backend === "firebase" ? "Firebase متصل" : "نسخة محلية";
+        loaded = true;
     } catch (error) {
         if (error.payload?.error === "UNAUTHENTICATED") {
             showLogin("انتهت الجلسة سجل الدخول مرة اخرى");
-            return;
+        } else {
+            toast(error.message, "error");
         }
-        const connection = byId("connection-status");
-        connection.className = "connection offline";
-        connection.lastElementChild.textContent = "فشل الاتصال";
-        toast(error.message, "error");
     } finally {
         state.refreshInFlight = false;
     }
+    return loaded;
+}
+
+async function refreshAllFromButton() {
+    const button = byId("refresh-all");
+    if (state.refreshInFlight) {
+        toast("التحديث جار بالفعل", "error");
+        return;
+    }
+
+    const originalText = button.textContent;
+    button.disabled = true;
+    button.textContent = "جار التحديث...";
+    try {
+        const loaded = await loadAll();
+        if (loaded) toast("تم تحديث بيانات المخزن", "success");
+    } finally {
+        button.disabled = false;
+        button.textContent = originalText;
+    }
+}
+
+function renderLanguageSensitiveState() {
+    if (!state.appStarted) {
+        window.WMSI18n?.refresh();
+        return;
+    }
+    if (state.currentUser) {
+        setText("current-role", state.currentUser.role === "admin" ? "مدير" : "عامل");
+    }
+    if (state.settings) renderSettings(state.settings);
+    if (state.dashboard) renderDashboard(state.dashboard);
+    renderProducts();
+    renderLocations();
+    updateInventoryLocationOptions();
+    updateRelocationLocationOptions();
+    renderInventory();
+    updateQrProducts();
+    updateFixedLocationOptions();
+    updateProductPricePreview();
+    updateQrSummary();
+    renderActiveOperationLanguage();
+    if (state.users.length) renderUsers();
+    window.WMSI18n?.refresh();
 }
 
 function applyUserPermissions() {
@@ -1011,7 +1494,7 @@ async function initializeAuth() {
         state.authRequired = Boolean(status.auth_required);
         if (!state.authRequired) {
             await showApplication(
-                { username: "نسخة محلية", role: "admin" },
+                { username: "مدير المخزن", role: "admin" },
                 { authRequired: false },
             );
             return;
@@ -1024,7 +1507,7 @@ async function initializeAuth() {
             showLogin();
         }
     } catch (error) {
-        showLogin("تعذر الوصول للسيرفر تاكد انه يعمل ثم حدث الصفحة");
+        showLogin("تعذر فتح المخزن حاول تحديث الصفحة");
     }
 }
 
@@ -1065,25 +1548,30 @@ async function logout() {
     showLogin();
 }
 
+function renderUsers() {
+    const tbody = byId("users-table-body");
+    if (!state.users.length) {
+        emptyTable(tbody, 3, "لا يوجد مستخدمون");
+        return;
+    }
+    tbody.replaceChildren(
+        ...state.users.map((user) =>
+            tableRow([
+                user.username,
+                badge(user.role === "admin" ? "مدير" : "عامل", "neutral"),
+                badge(user.active === false ? "موقوف" : "نشط", user.active === false ? "warning" : "success"),
+            ]),
+        ),
+    );
+}
+
 async function loadUsers() {
     if (state.currentUser?.role !== "admin") return;
     const tbody = byId("users-table-body");
     try {
         const result = await api("/api/users");
         state.users = result.users || [];
-        if (!state.users.length) {
-            emptyTable(tbody, 3, "لا يوجد مستخدمون");
-            return;
-        }
-        tbody.replaceChildren(
-            ...state.users.map((user) =>
-                tableRow([
-                    user.username,
-                    badge(user.role === "admin" ? "مدير" : "عامل", "neutral"),
-                    badge(user.active === false ? "موقوف" : "نشط", user.active === false ? "warning" : "success"),
-                ]),
-            ),
-        );
+        renderUsers();
     } catch (error) {
         emptyTable(tbody, 3, error.message);
     }
@@ -1125,6 +1613,106 @@ function operationEntityQuantity(entity) {
     return Number(entity?.units_per_box || 0);
 }
 
+function operationEntityTrackingType(entity) {
+    return String(entity?.tracking_type || "CONTAINER").trim().toUpperCase();
+}
+
+function operationEntityCapacityFootprint(entity) {
+    const quantity = operationEntityQuantity(entity);
+    if (quantity <= 0) return 0;
+    return ["CONTAINER", "SERIAL"].includes(operationEntityTrackingType(entity))
+        ? 1
+        : quantity;
+}
+
+function locationRemainingBoxes(location) {
+    const capacity = Number(location?.capacity_units || 0);
+    if (capacity <= 0) return Number.POSITIVE_INFINITY;
+    return Math.max(0, capacity - Number(location?.current_units || 0));
+}
+
+function operationLocationCanFit(location, entity) {
+    return locationRemainingBoxes(location) + 0.0001 >= operationEntityCapacityFootprint(entity);
+}
+
+function suggestedOperationLocation(entity, locations) {
+    if (!locations.length) return null;
+    const product = state.products.find((item) => item.sku === entity?.sku) || {};
+    const strategy = state.settings?.allocation_strategy || "DYNAMIC_RANDOM";
+    let candidates = locations.filter((location) => operationLocationCanFit(location, entity));
+    if (!candidates.length) return null;
+
+    if (strategy === "FIXED_SLOTTING") {
+        return candidates.find((location) => location.location_id === product.fixed_location_id) || null;
+    }
+    if (strategy === "ABC_SLOTTING") {
+        const abcClass = product.abc_class || "C";
+        const compatible = candidates.filter((location) => (
+            location.abc_classes || ["A", "B", "C"]
+        ).includes(abcClass));
+        candidates = compatible.length ? compatible : candidates;
+        return [...candidates].sort((left, right) => (
+            Number(left.travel_rank || 999999) - Number(right.travel_rank || 999999)
+        ))[0];
+    }
+    if (strategy === "NEAREST_AVAILABLE") {
+        return [...candidates].sort((left, right) => (
+            Number(left.travel_rank || 999999) - Number(right.travel_rank || 999999)
+        ))[0];
+    }
+    return [...candidates].sort((left, right) => (
+        locationRemainingBoxes(right) - locationRemainingBoxes(left)
+        || Number(left.travel_rank || 999999) - Number(right.travel_rank || 999999)
+    ))[0];
+}
+
+function updateOperationLocationOptions(entity) {
+    const field = byId("operation-location-field");
+    const select = byId("operation-location");
+    const help = byId("operation-location-help");
+    const needsLocation = ["IN", "RETURN"].includes(state.activeOperation);
+    field.classList.toggle("hidden", !needsLocation);
+    if (!needsLocation) {
+        select.replaceChildren();
+        return;
+    }
+
+    const locations = state.locations
+        .filter((location) => location.location_type === "STORAGE" && location.active !== false)
+        .sort((left, right) => (
+            Number(left.travel_rank || 999999) - Number(right.travel_rank || 999999)
+            || storageLocationName(left).localeCompare(storageLocationName(right))
+        ));
+    const suggestion = suggestedOperationLocation(entity, locations);
+    const hasAvailableLocation = locations.some((location) => operationLocationCanFit(location, entity));
+    const automatic = document.createElement("option");
+    automatic.value = "";
+    automatic.textContent = hasAvailableLocation
+        ? "اختيار تلقائي حسب إعدادات المخزن"
+        : "اختيار تلقائي — لا يوجد مكان متاح حاليا";
+
+    const options = locations.map((location) => {
+        const option = document.createElement("option");
+        const used = Number(location.current_units || 0);
+        const capacity = Number(location.capacity_units || 0);
+        const full = !operationLocationCanFit(location, entity);
+        option.value = location.location_id;
+        option.disabled = full;
+        const capacityText = capacity > 0
+            ? `${number(used)} من ${number(capacity)} صندوق`
+            : `${number(used)} صندوق — سعة غير محدودة`;
+        option.textContent = `${storageLocationName(location)} — ${capacityText}${full ? " — ممتلئ" : ""}`;
+        return option;
+    });
+    select.replaceChildren(automatic, ...options);
+    if (suggestion) select.value = suggestion.location_id;
+    help.textContent = suggestion
+        ? `المكان المقترح محدد تلقائيا ويمكنك تغييره. الصندوق يشغل مكانا واحدا مهما كان بداخله ${number(operationEntityQuantity(entity))} قطعة.`
+        : (hasAvailableLocation
+            ? `اختر المكان الذي تريده. الصندوق يشغل مكانا واحدا مهما كان بداخله ${number(operationEntityQuantity(entity))} قطعة.`
+            : "لا يوجد مكان به سعة كافية حاليا. يمكن تسجيل الصندوق في الاستلام ثم نقله لاحقا.");
+}
+
 function validateScannedBox(entity) {
     const status = entity?.status;
     if (state.activeOperation === "IN" && status !== "GENERATED") {
@@ -1132,10 +1720,13 @@ function validateScannedBox(entity) {
             ? "هذا الصندوق خارج المخزن استخدم المرتجع وسجل السبب"
             : "هذا الصندوق داخل المخزن بالفعل";
     }
-    if (state.activeOperation === "OUT" && !["AVAILABLE", "PICKED"].includes(status)) {
-        return status === "SHIPPED"
-            ? "هذا الصندوق خارج المخزن بالفعل"
-            : "هذا الصندوق غير جاهز للخروج";
+    if (state.activeOperation === "OUT") {
+        if (status === "SHIPPED" || status === "EMPTY" || operationEntityQuantity(entity) <= 0) {
+            return "هذا الصندوق خارج المخزن بالفعل";
+        }
+        if (status === "GENERATED") {
+            return "هذا الصندوق لم يدخل المخزن بعد";
+        }
     }
     if (state.activeOperation === "RETURN" && status !== "SHIPPED") {
         return "هذا الصندوق داخل المخزن بالفعل";
@@ -1149,12 +1740,15 @@ function resetOperation({ keepResult = false } = {}) {
     byId("retrieve-reason").value = "";
     byId("operation-placeholder").classList.remove("hidden");
     byId("operation-details").classList.add("hidden");
+    byId("operation-location-field").classList.add("hidden");
+    byId("operation-location").replaceChildren();
     if (!keepResult) byId("operation-result").classList.add("hidden");
     const button = byId("confirm-operation");
-    const needsConfirmation = state.activeOperation === "RETURN";
+    const needsConfirmation = ["IN", "RETURN"].includes(state.activeOperation);
     button.classList.toggle("hidden", !needsConfirmation);
     button.disabled = false;
     button.textContent = operations[state.activeOperation].confirm;
+    updateScannerButtons();
 }
 
 function selectOperation(operationType, { open = true } = {}) {
@@ -1175,6 +1769,27 @@ function selectOperation(operationType, { open = true } = {}) {
     resetOperation();
     if (open) showView("operations");
     window.setTimeout(() => byId("scan-input").focus(), 50);
+}
+
+function renderActiveOperationLanguage() {
+    const operation = operations[state.activeOperation];
+    if (!operation) return;
+    setText("active-operation-title", operation.title);
+    setText("active-operation-help", operation.help);
+    const button = byId("confirm-operation");
+    if (!button.disabled) button.textContent = operation.confirm;
+    if (!state.scanned) return;
+    const entity = state.scanned.entity || {};
+    const product = state.products.find((item) => item.sku === entity.sku);
+    const quantity = entity.status === "SHIPPED" && product
+        ? Number(product.units_per_box || 0)
+        : operationEntityQuantity(entity);
+    setText("scan-box-id", state.scanned.entity_id);
+    setText("scan-product", product ? `${entity.sku} — ${product.name}` : entity.sku);
+    setText("scan-quantity", `${number(quantity)} قطعة`);
+    setText("scan-status", statusLabels[entity.status] || entity.status || "غير معروف");
+    setText("scan-location", entity.location_id || "لم يحدد بعد");
+    updateOperationLocationOptions(entity);
 }
 
 function showOperationError(message) {
@@ -1206,11 +1821,12 @@ function applyScannedBox(result) {
     setText("scan-quantity", `${number(quantity)} قطعة`);
     setText("scan-status", statusLabels[entity.status] || entity.status || "غير معروف");
     setText("scan-location", entity.location_id || "لم يحدد بعد");
+    updateOperationLocationOptions(entity);
     byId("operation-placeholder").classList.add("hidden");
     byId("operation-details").classList.remove("hidden");
     byId("operation-result").classList.add("hidden");
     const button = byId("confirm-operation");
-    const needsConfirmation = state.activeOperation === "RETURN";
+    const needsConfirmation = ["IN", "RETURN"].includes(state.activeOperation);
     button.classList.toggle("hidden", !needsConfirmation);
     button.disabled = false;
     button.textContent = operations[state.activeOperation].confirm;
@@ -1229,7 +1845,7 @@ async function resolveScanValue(value) {
             body: { qr_code: normalized },
         });
         const accepted = applyScannedBox(result);
-        if (accepted && state.activeOperation !== "RETURN") {
+        if (accepted && state.activeOperation === "OUT") {
             await confirmOperation();
         }
         return accepted;
@@ -1259,8 +1875,12 @@ async function confirmOperation() {
     const body = {
         operation_type: state.activeOperation,
         unit_id: state.scanned.entity_id,
-        operation_id: newOperationId(),
+        operation_id: state.scanCycleOperationId || newOperationId(),
     };
+    if (["IN", "RETURN"].includes(state.activeOperation)) {
+        const locationId = byId("operation-location").value;
+        if (locationId) body.to_location_id = locationId;
+    }
     if (state.activeOperation === "RETURN") {
         const reason = byId("retrieve-reason").value.trim();
         if (!reason) {
@@ -1282,12 +1902,15 @@ async function confirmOperation() {
         const placementDetail = result.placement?.stored
             ? ` طريقة التوزيع ${strategyLabels[result.placement.strategy] || result.placement.strategy}`
             : "";
-        resultBox.textContent = `${result.message}${placementDetail} ويمكنك مسح الصندوق التالي الآن`;
+        const nextScanHint = window.wmsLanguage === "en"
+            ? " Press Start camera to scan the next box."
+            : " اضغط تشغيل الكاميرا لمسح الصندوق التالي.";
+        resultBox.textContent = `${result.message}${placementDetail}${nextScanHint}`;
         resultBox.classList.remove("hidden");
         button.textContent = "تم";
         toast(result.message, placementWarning ? "error" : "success");
         await loadAll();
-        state.scanned = null;
+        resetOperation({ keepResult: true });
         byId("scan-input").focus();
     } catch (error) {
         showOperationError(error.message);
@@ -1452,7 +2075,7 @@ async function saveLocation(event) {
             },
         });
         resultBox.className = "result-box success";
-        resultBox.textContent = `تم حفظ ${result.location.name} واصبح متاحا للتسكين التلقائي`;
+        resultBox.textContent = "تم حفظ المكان";
         resultBox.classList.remove("hidden");
         clearLocationEdit();
         await loadAll();
@@ -1492,6 +2115,22 @@ async function saveSettings(event) {
         resultBox.classList.remove("hidden");
         return;
     }
+    const locationStructure = locationStructureFromForm();
+    const generatedCount = locationStructure.reduce(
+        (value, level) => value * Math.max(1, Number(level.count || 1)),
+        1,
+    );
+    if (
+        locationStructure.some((level) => !level.label)
+        || generatedCount > 500
+    ) {
+        resultBox.className = "result-box error";
+        resultBox.textContent = generatedCount > 500
+            ? "قلل الاعداد لان الحد الاقصى 500 مكان في المرة الواحدة"
+            : "اكتب اسم كل جزء في عنوان المكان";
+        resultBox.classList.remove("hidden");
+        return;
+    }
     button.disabled = true;
     button.textContent = "جار الحفظ";
     try {
@@ -1499,13 +2138,27 @@ async function saveSettings(event) {
             method: "POST",
             body: {
                 warehouse_name: byId("setting-name").value,
-                layout_type: layout.value,
+                layout_type: "CUSTOM",
                 allocation_strategy: allocation.value,
+                location_structure: locationStructure,
+                default_location_capacity: Number(byId("default-location-capacity").value),
             },
         });
         renderSettings(result.settings);
         resultBox.className = "result-box success";
-        resultBox.textContent = "تم حفظ اعدادات المخزن وستستخدمها عمليات الدخول الجديدة تلقائيا";
+        const generation = result.location_generation || {};
+        const english = window.wmsLanguage === "en";
+        resultBox.textContent = generation.kept_with_stock
+            ? (
+                english
+                    ? `Layout saved with ${number(generation.total)} locations. ${number(generation.kept_with_stock)} previous locations were kept because they still contain boxes.`
+                    : `تم حفظ التقسيم وانشاء ${number(generation.total)} مكان والاحتفاظ ب ${number(generation.kept_with_stock)} مكان قديم لوجود صناديق داخله`
+            )
+            : (
+                english
+                    ? `Layout saved and ${number(generation.total || generatedCount)} storage locations are ready.`
+                    : `تم حفظ التقسيم وتجهيز ${number(generation.total || generatedCount)} مكان تخزين`
+            );
         resultBox.classList.remove("hidden");
         toast("تم حفظ اعدادات المخزن", "success");
         await loadAll();
@@ -1523,45 +2176,138 @@ async function saveSettings(event) {
     }
 }
 
-async function stopScanner() {
-    if (!state.scanner) return;
+function updateScannerButtons() {
+    const startButton = byId("start-scanner");
+    const stopButton = byId("stop-scanner");
+    if (!startButton || !stopButton) return;
+    const awaitingConfirmation = (
+        ["IN", "RETURN"].includes(state.activeOperation)
+        && Boolean(state.scanned)
+    );
+    startButton.disabled = (
+        Boolean(state.scanner)
+        || state.scannerStarting
+        || state.scannerBusy
+        || awaitingConfirmation
+    );
+    stopButton.disabled = !state.scanner && !state.scannerStarting;
+}
+
+function forceStopReaderMedia() {
+    const reader = byId("reader");
+    if (!reader) return;
+    reader.querySelectorAll("video").forEach((video) => {
+        try {
+            video.pause();
+        } catch {
+            // Ignore browser-specific pause errors.
+        }
+        const stream = video.srcObject;
+        if (stream && typeof stream.getTracks === "function") {
+            stream.getTracks().forEach((track) => {
+                try {
+                    track.stop();
+                } catch {
+                    // The track may already be stopped.
+                }
+            });
+        }
+        try {
+            video.srcObject = null;
+            video.removeAttribute("src");
+        } catch {
+            // The element is about to be removed anyway.
+        }
+    });
+}
+
+async function closeScannerInstance(scanner) {
+    forceStopReaderMedia();
+    if (!scanner) return;
     try {
-        await state.scanner.clear();
+        scanner.pause?.(true);
     } catch {
-        // The camera may already be closed by the browser.
+        // It may already be stopped or still starting.
     }
+    try {
+        await scanner.stop();
+    } catch {
+        // stop() throws when the camera was already closed; tracks are already stopped above.
+    }
+    try {
+        await Promise.resolve(scanner.clear());
+    } catch {
+        // The reader will be cleared below.
+    }
+    forceStopReaderMedia();
+}
+
+async function stopScanner({ preserveOperationId = false } = {}) {
+    if (state.scanReleaseTimer) {
+        window.clearInterval(state.scanReleaseTimer);
+        state.scanReleaseTimer = null;
+    }
+    state.activeVisibleScan = "";
+    state.lastScanSeenAt = 0;
+    if (!preserveOperationId) state.scanCycleOperationId = "";
+
+    state.scannerSession += 1;
+    const scanner = state.scanner;
     state.scanner = null;
+    state.scannerStarting = false;
+    forceStopReaderMedia();
+    updateScannerButtons();
+    await closeScannerInstance(scanner);
     byId("reader").replaceChildren();
+    updateScannerButtons();
 }
 
 async function onScanSuccess(decodedText) {
     const normalized = String(decodedText || "").trim();
-    const now = Date.now();
-    if (
-        state.scannerBusy
-        || (state.activeOperation === "RETURN" && state.scanned)
-        || (
-            normalized === state.lastScanValue
-            && now - state.lastScanAt < 7000
-        )
-    ) {
+    if (!normalized || !state.scanner) return;
+
+    // This lock is set synchronously before the first await. Any additional
+    // camera frame received while the same scan is being resolved is ignored.
+    if (state.scannerBusy || (state.activeOperation === "RETURN" && state.scanned)) {
         return;
     }
     state.scannerBusy = true;
-    state.lastScanValue = normalized;
-    state.lastScanAt = now;
+    state.activeVisibleScan = normalized;
+    state.scanCycleOperationId = newOperationId();
+    state.scannerSession += 1;
+    const scanner = state.scanner;
+    state.scanner = null;
+    state.scannerStarting = false;
+
+    // Shut the physical stream down synchronously before the first network
+    // request. Any callback already queued after this point sees scanner=null
+    // or scannerBusy=true and cannot submit a second operation.
     try {
+        scanner.pause?.(true);
+    } catch {
+        // pause is best-effort; stopping the media tracks below is definitive.
+    }
+    forceStopReaderMedia();
+    updateScannerButtons();
+
+    try {
+        await closeScannerInstance(scanner);
+        byId("reader").replaceChildren();
         await resolveScanValue(normalized);
     } finally {
-        window.setTimeout(() => {
-            state.scannerBusy = false;
-        }, 1000);
+        state.scannerBusy = false;
+        updateScannerButtons();
     }
 }
 
 async function startScanner() {
-    if (state.scanner) return;
-    if (typeof Html5QrcodeScanner === "undefined") {
+    if (
+        state.scanner
+        || state.scannerStarting
+        || state.scannerBusy
+        || (["IN", "RETURN"].includes(state.activeOperation) && state.scanned)
+    ) return;
+    if (typeof Html5Qrcode === "undefined") {
         showOperationError("الكاميرا غير متاحة استخدم قارئ USB او اكتب كود الصندوق");
         return;
     }
@@ -1569,20 +2315,58 @@ async function startScanner() {
         showOperationError("تشغيل الكاميرا على جهاز اخر يحتاج رابط HTTPS");
         return;
     }
-    state.scanner = new Html5QrcodeScanner(
+
+    // A new button press starts a completely new physical scan cycle.
+    state.activeVisibleScan = "";
+    state.scanCycleOperationId = "";
+    const session = ++state.scannerSession;
+    state.scannerStarting = true;
+    byId("reader").replaceChildren();
+    const scanner = new Html5Qrcode(
         "reader",
         {
-            fps: 10,
-            qrbox: { width: 240, height: 240 },
-            rememberLastUsedCamera: true,
-            supportedScanTypes: [
-                Html5QrcodeScanType.SCAN_TYPE_CAMERA,
-                Html5QrcodeScanType.SCAN_TYPE_FILE,
-            ],
+            formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
+            verbose: false,
         },
-        false,
     );
-    state.scanner.render(onScanSuccess, () => {});
+    state.scanner = scanner;
+    updateScannerButtons();
+    try {
+        await scanner.start(
+            { facingMode: "environment" },
+            {
+                fps: 20,
+                qrbox: (width, height) => {
+                    const size = Math.max(180, Math.floor(Math.min(width, height) * 0.72));
+                    return { width: size, height: size };
+                },
+                aspectRatio: 1.333334,
+            },
+            onScanSuccess,
+            () => {},
+        );
+        if (session !== state.scannerSession || state.scanner !== scanner) {
+            await closeScannerInstance(scanner);
+            return;
+        }
+    } catch (error) {
+        if (state.scanner === scanner) state.scanner = null;
+        forceStopReaderMedia();
+        try {
+            await Promise.resolve(scanner.clear());
+        } catch {
+            // Ignore cleanup errors after a failed camera start.
+        }
+        byId("reader").replaceChildren();
+        showOperationError(
+            error?.message?.includes("Permission")
+                ? "اسمح للموقع باستخدام الكاميرا ثم حاول مرة اخرى"
+                : "تعذر تشغيل الكاميرا استخدم قارئ USB او اكتب كود الصندوق",
+        );
+    } finally {
+        if (session === state.scannerSession) state.scannerStarting = false;
+        updateScannerButtons();
+    }
 }
 
 function registerEvents() {
@@ -1610,22 +2394,51 @@ function registerEvents() {
     byId("product-selling-price-per-box").addEventListener("input", updateProductPricePreview);
     byId("inventory-search").addEventListener("input", renderInventory);
     byId("inventory-location-filter").addEventListener("change", renderInventoryByLocation);
+    byId("resolve-relocation-box").addEventListener("click", () => void resolveRelocationBox());
+    byId("relocation-box-input").addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            void resolveRelocationBox();
+        }
+    });
+    byId("relocation-form").addEventListener("submit", submitRelocation);
     byId("settings-form").addEventListener("submit", saveSettings);
     byId("location-form").addEventListener("submit", saveLocation);
     byId("cancel-location-edit").addEventListener("click", clearLocationEdit);
+    byId("add-location-level").addEventListener("click", () => {
+        byId("location-levels").append(createLocationLevelRow());
+        updateLocationLevelNumbers();
+        updateLocationGenerationSummary();
+        window.WMSI18n?.refresh();
+    });
+    byId("default-location-capacity").addEventListener("input", updateLocationGenerationSummary);
     document.querySelectorAll('input[name="layout_type"]').forEach((input) => {
         input.addEventListener("change", updateLocationFieldVisibility);
     });
     byId("reload-settings").addEventListener("click", loadSettingsPage);
-    byId("refresh-all").addEventListener("click", loadAll);
+    byId("refresh-all").addEventListener("click", () => void refreshAllFromButton());
     byId("login-form").addEventListener("submit", submitLogin);
     byId("logout-button").addEventListener("click", logout);
     byId("user-form").addEventListener("submit", createUser);
 }
 
+window.addEventListener("wms:language-changed", renderLanguageSensitiveState);
+
 document.addEventListener("DOMContentLoaded", async () => {
     registerEvents();
+    updateScannerButtons();
     updateProductPricePreview();
     await initializeAuth();
-    window.setInterval(loadAll, 10000);
+    const AUTO_REFRESH_INTERVAL_MS = 60000;
+    window.setInterval(() => {
+        if (document.visibilityState === "visible") {
+            void loadAll();
+        }
+    }, AUTO_REFRESH_INTERVAL_MS);
+
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") {
+            void loadAll();
+        }
+    });
 });

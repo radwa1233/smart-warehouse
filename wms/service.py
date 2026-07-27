@@ -9,6 +9,9 @@ from .engine import (
     build_reallocation,
     classify_products_abc,
     clean_quantity,
+    expand_location_structure,
+    location_can_fit,
+    location_occupancy_for_unit,
     normalize_location,
     normalize_product,
     positive_integer,
@@ -30,17 +33,17 @@ def _new_id(prefix: str) -> str:
 
 def _display_location_for_layout(location: dict, layout_type: str) -> str:
     friendly_name = str(location.get("name", "")).strip()
-    if friendly_name:
-        return friendly_name
+    if layout_type == "CUSTOM":
+        return friendly_name or location["location_id"]
     zone = str(location.get("zone", "")).strip()
     aisle = str(location.get("aisle", "")).strip()
     rack = str(location.get("rack", "")).strip()
     level = str(location.get("level", "")).strip()
     bin_id = str(location.get("bin", "")).strip()
     if layout_type == "ZONE_ONLY":
-        return f"منطقة {zone}" if zone else location.get("name", location["location_id"])
+        return f"منطقة {zone}" if zone else friendly_name or location["location_id"]
     if layout_type == "FLOOR_STORAGE":
-        return f"منطقة ارضية {zone}" if zone else location.get("name", location["location_id"])
+        return f"منطقة ارضية {zone}" if zone else friendly_name or location["location_id"]
     parts = []
     if aisle:
         parts.append(f"ممر {aisle}")
@@ -50,7 +53,7 @@ def _display_location_for_layout(location: dict, layout_type: str) -> str:
         parts.append(f"مستوى {level}")
     if bin_id:
         parts.append(f"خانة {bin_id}")
-    return " / ".join(parts) or location.get("name", location["location_id"])
+    return " / ".join(parts) or friendly_name or location["location_id"]
 
 
 def _build_warehouse_intelligence(
@@ -93,10 +96,10 @@ def _build_warehouse_intelligence(
         if capacity <= 0:
             return True
         used = float(location.get("used", 0) or 0)
-        quantity = float(unit.get("quantity", 0) or 0)
+        footprint = location_occupancy_for_unit(unit)
         if location["location_id"] == unit.get("location_id"):
-            used = max(0, used - quantity)
-        return used + quantity <= capacity + 0.0001
+            used = max(0, used - footprint)
+        return used + footprint <= capacity + 0.0001
 
     def best_location(unit: dict, product: dict) -> dict | None:
         candidates = [
@@ -320,7 +323,7 @@ def _build_warehouse_intelligence(
             "HIGH",
             "الاعداد",
             "اضف اماكن التخزين",
-            "لا يوجد مكان يمكن للنظام تسكين الصناديق الجديدة فيه تلقائيا.",
+            "لا يوجد مكان تخزين متاح حاليا.",
             "اضف اماكن التخزين الحقيقية وحدد السعة وترتيب المسافة في اعدادات المخزن.",
             "يشغل التسكين التلقائي وتخطيط السعة.",
         )
@@ -484,10 +487,7 @@ def _build_warehouse_intelligence(
             strategy,
             "التحليل يستخدم طريقة التوزيع المختارة حاليا.",
         ),
-        "settings_impact_message": (
-            "تم اعادة حساب التحليل حسب الاعدادات الحالية والصناديق الموجودة ستبقى في اماكنها "
-            "حتى ينقلها شخص او جهاز متصل بينما كل عمليات الدخول الجديدة ستستخدم الطريقة الجديدة فورا"
-        ),
+        "settings_impact_message": "طريقة التوزيع المختارة ستطبق على الصناديق الجديدة.",
         "recommendations": recommendations[:10],
         "relocation_plan": relocation_plan[:100],
     }
@@ -498,6 +498,72 @@ class WarehouseService:
         self.repository = repository
         self.qr_codec = qr_codec
 
+    def ensure_box_capacity_accounting(self) -> dict:
+        """One-time migration from piece-based to box-based location usage.
+
+        Older builds stored the number of pieces in ``location.current_units``.
+        The UI treated ``capacity_units`` as physical warehouse places, which
+        made one 12-piece box consume 12 of 100 places.  The migration rebuilds
+        every location from the actual stock-unit documents so one container is
+        counted as one occupied box while product balances remain in pieces.
+        """
+
+        config = self.repository.get_config()
+        if config.get("capacity_accounting_mode") == "BOXES_V1":
+            return {"migrated": False, "location_count": 0}
+
+        locations = self.repository.list_locations()
+        units = self.repository.list_stock_units()
+        products = {
+            product["sku"]: product
+            for product in self.repository.list_products()
+        }
+        location_map = {
+            location["location_id"]: {
+                **copy.deepcopy(location),
+                "current_units": 0,
+                "current_weight": 0,
+                "current_volume": 0,
+            }
+            for location in locations
+        }
+
+        for unit in units:
+            quantity = float(unit.get("quantity", 0) or 0)
+            if quantity <= 0 or unit.get("status") in {"SHIPPED", "EMPTY"}:
+                continue
+            location = location_map.get(unit.get("location_id"))
+            if not location:
+                continue
+            product = products.get(unit.get("sku"), {})
+            location["current_units"] = clean_quantity(
+                float(location.get("current_units", 0) or 0)
+                + location_occupancy_for_unit(unit)
+            )
+            location["current_weight"] = clean_quantity(
+                float(location.get("current_weight", 0) or 0)
+                + float(product.get("unit_weight", 0) or 0) * quantity
+            )
+            location["current_volume"] = clean_quantity(
+                float(location.get("current_volume", 0) or 0)
+                + float(product.get("unit_volume", 0) or 0) * quantity
+            )
+            location["updated_at"] = utc_now_iso()
+
+        updated_config = {
+            **copy.deepcopy(config),
+            "capacity_accounting_mode": "BOXES_V1",
+            "updated_at": utc_now_iso(),
+        }
+        self.repository.save_config_and_locations(
+            updated_config,
+            list(location_map.values()),
+        )
+        return {
+            "migrated": True,
+            "location_count": len(location_map),
+        }
+
     def get_settings(self) -> dict:
         return self.repository.get_config()
 
@@ -506,7 +572,39 @@ class WarehouseService:
         updated = validate_settings(payload, current)
         products = self.repository.list_products()
         locations = self.repository.list_locations()
-        validate_locations_for_layout(locations, updated["layout_type"])
+        location_updates: list[dict] = []
+        generation_summary = {
+            "created": 0,
+            "reactivated": 0,
+            "kept_with_stock": 0,
+            "deactivated": 0,
+            "total": 0,
+        }
+        if (
+            updated.get("layout_type") == "CUSTOM"
+            and "location_structure" in payload
+        ):
+            (
+                location_updates,
+                generation_summary,
+            ) = self._prepare_generated_locations(updated, locations)
+            updates_by_id = {
+                item["location_id"]: item for item in location_updates
+            }
+            locations = [
+                updates_by_id.get(item["location_id"], item)
+                for item in locations
+            ]
+            known_ids = {item["location_id"] for item in locations}
+            locations.extend(
+                item
+                for item in location_updates
+                if item["location_id"] not in known_ids
+            )
+        # Existing locations keep their friendly names when the warehouse layout
+        # changes.  Blocking the settings save until every old address was
+        # rewritten made the page look broken and is unnecessary for placement.
+        # New or edited locations are still validated by save_location().
         product_updates: list[dict] = []
         tasks: list[dict] = []
         if bool(payload.get("reallocate_existing", False)):
@@ -519,15 +617,122 @@ class WarehouseService:
             )
         updated["status"] = "RECONFIGURING" if tasks else "ACTIVE"
         updated["pending_relocation_tasks"] = len(tasks)
-        self.repository.save_configuration(updated, product_updates, tasks)
+        # Save the warehouse definition and its generated locations together.
+        # This avoids a partially saved layout when a remote backend accepts
+        # the settings document but the following locations write fails.
+        self.repository.save_configuration(
+            updated,
+            product_updates,
+            tasks,
+            location_updates,
+        )
         return {
             "settings": updated,
             "reallocation_tasks_created": len(tasks),
+            "location_generation": generation_summary,
             "message": (
                 "تم حفظ الإعدادات وإنشاء مهام النقل."
                 if tasks
-                else "تم حفظ إعدادات المخزن. ستُطبق تلقائيًا على العمليات الجديدة."
+                else "تم حفظ إعدادات المخزن والأماكن الجديدة."
             ),
+        }
+
+    def _prepare_generated_locations(
+        self,
+        config: dict,
+        existing_locations: list[dict],
+    ) -> tuple[list[dict], dict]:
+        specs = expand_location_structure(config.get("location_structure", []))
+        default_capacity = config.get("default_location_capacity", 100)
+        storage_locations = [
+            item
+            for item in existing_locations
+            if item.get("location_type") == "STORAGE"
+        ]
+        by_structure_key = {
+            str(item.get("structure_key", "")).strip(): item
+            for item in storage_locations
+            if str(item.get("structure_key", "")).strip()
+        }
+        by_name = {
+            str(item.get("name", "")).strip().casefold(): item
+            for item in storage_locations
+            if str(item.get("name", "")).strip()
+        }
+
+        updates: list[dict] = []
+        desired_ids: set[str] = set()
+        created = 0
+        reactivated = 0
+        for travel_rank, spec in enumerate(specs, start=1):
+            existing = by_structure_key.get(spec["structure_key"])
+            if not existing:
+                existing = by_name.get(spec["name"].casefold())
+            if existing and existing.get("active", True) is False:
+                reactivated += 1
+            if not existing:
+                created += 1
+            location_id = (
+                existing["location_id"] if existing else _new_id("LOC")
+            )
+            relative_position = travel_rank / max(1, len(specs))
+            automatic_classes = (
+                ["A"]
+                if relative_position <= 0.34
+                else (["B"] if relative_position <= 0.67 else ["C"])
+            )
+            location = normalize_location(
+                {
+                    "location_id": location_id,
+                    "name": spec["name"],
+                    "location_type": "STORAGE",
+                    "zone": spec["name"].split(" / ", 1)[0],
+                    "capacity_units": (
+                        existing.get("capacity_units", default_capacity)
+                        if existing
+                        else default_capacity
+                    ),
+                    "travel_rank": (
+                        existing.get("travel_rank", travel_rank)
+                        if existing
+                        else travel_rank
+                    ),
+                    "abc_classes": (
+                        existing.get("abc_classes", automatic_classes)
+                        if existing
+                        else automatic_classes
+                    ),
+                    "generated_by_structure": True,
+                    "structure_key": spec["structure_key"],
+                    "structure_parts": spec["structure_parts"],
+                    "active": True,
+                },
+                existing,
+            )
+            updates.append(location)
+            desired_ids.add(location_id)
+
+        kept_with_stock = 0
+        deactivated = 0
+        for existing in storage_locations:
+            if (
+                not existing.get("generated_by_structure")
+                or existing["location_id"] in desired_ids
+                or not existing.get("active", True)
+            ):
+                continue
+            if float(existing.get("current_units", 0) or 0) > 0:
+                kept_with_stock += 1
+                continue
+            updates.append(normalize_location({"active": False}, existing))
+            deactivated += 1
+
+        return updates, {
+            "created": created,
+            "reactivated": reactivated,
+            "kept_with_stock": kept_with_stock,
+            "deactivated": deactivated,
+            "total": len(specs),
         }
 
     def list_products(self) -> list[dict]:
@@ -673,6 +878,13 @@ class WarehouseService:
             payload.get("operation_id") or _new_id("OP"),
             "operation_id",
         ).upper()
+        requested_location_id = str(payload.get("to_location_id", "")).strip().upper()
+        if requested_location_id:
+            requested_location_id = validate_identifier(
+                requested_location_id,
+                "to_location_id",
+            ).upper()
+            self._get_active_storage_location(requested_location_id)
         operator_id = str(payload.get("operator_id", "")).strip()
         source = str(payload.get("source", "SIMPLE_DASHBOARD")).strip().upper() or "SIMPLE_DASHBOARD"
         movements = []
@@ -689,12 +901,23 @@ class WarehouseService:
                 }
             )
             movements.append(movement["movement"])
-            placement = self._auto_store_unit(
-                unit_id,
-                operation_id,
-                movements,
-                operator_id=operator_id,
-                display_operation_type="IN",
+            placement = (
+                self._store_unit_at_location(
+                    unit_id,
+                    requested_location_id,
+                    operation_id,
+                    movements,
+                    operator_id=operator_id,
+                    display_operation_type="IN",
+                )
+                if requested_location_id
+                else self._auto_store_unit(
+                    unit_id,
+                    operation_id,
+                    movements,
+                    operator_id=operator_id,
+                    display_operation_type="IN",
+                )
             )
             message = (
                 f"تم استلام الصندوق وتسكينه في {placement['location_id']}"
@@ -744,12 +967,23 @@ class WarehouseService:
                 }
             )
             movements.append(movement["movement"])
-            placement = self._auto_store_unit(
-                unit_id,
-                operation_id,
-                movements,
-                operator_id=operator_id,
-                display_operation_type="RETRIEVE",
+            placement = (
+                self._store_unit_at_location(
+                    unit_id,
+                    requested_location_id,
+                    operation_id,
+                    movements,
+                    operator_id=operator_id,
+                    display_operation_type="RETRIEVE",
+                )
+                if requested_location_id
+                else self._auto_store_unit(
+                    unit_id,
+                    operation_id,
+                    movements,
+                    operator_id=operator_id,
+                    display_operation_type="RETRIEVE",
+                )
             )
             message = (
                 f"تم تسجيل المرتجع وتسكينه في {placement['location_id']}"
@@ -791,6 +1025,166 @@ class WarehouseService:
             "unit": self.repository.get_stock_unit(unit_id),
             "movements": movements,
             "placement": placement if operation_type in {"IN", "RETURN"} else None,
+        }
+
+    def _get_active_storage_location(self, location_id: str) -> dict:
+        destination = self.repository.get_location(location_id)
+        if not destination or not destination.get("active", True):
+            raise DomainError(
+                "مكان التخزين المختار غير موجود او غير نشط.",
+                code="INVALID_RELOCATION_DESTINATION",
+                status_code=404,
+            )
+        if destination.get("location_type") != "STORAGE":
+            raise DomainError(
+                "اختر مكان تخزين فعليا للصندوق.",
+                code="RELOCATION_REQUIRES_STORAGE",
+                status_code=409,
+            )
+        return destination
+
+    def _store_unit_at_location(
+        self,
+        unit_id: str,
+        location_id: str,
+        operation_id: str,
+        movements: list[dict],
+        *,
+        operator_id: str = "",
+        display_operation_type: str = "IN",
+    ) -> dict:
+        """Put a received/returned box in the location chosen by the user."""
+
+        unit = self.repository.get_stock_unit(unit_id)
+        if not unit:
+            return {
+                "stored": False,
+                "location_id": "",
+                "strategy": "MANUAL",
+                "error_code": "STOCK_UNIT_NOT_FOUND",
+                "message": "لم يتم العثور على الصندوق بعد الاستلام.",
+            }
+        destination = self._get_active_storage_location(location_id)
+        product = self.repository.get_product(unit.get("sku", "")) or {}
+        config = self.repository.get_config()
+        if not location_can_fit(config, product, unit, destination):
+            return {
+                "stored": False,
+                "location_id": unit.get("location_id", ""),
+                "strategy": "MANUAL",
+                "error_code": "LOCATION_CAPACITY_EXCEEDED",
+                "message": (
+                    "تم تسجيل الصندوق لكن المكان المختار ممتلئ. "
+                    "اختر مكانا آخر من شاشة تغيير مكان صندوق."
+                ),
+            }
+        try:
+            movement = self.create_movement(
+                {
+                    "event_id": f"{operation_id}-STORE",
+                    "movement_type": "PUTAWAY",
+                    "display_operation_type": display_operation_type,
+                    "unit_id": unit_id,
+                    "quantity": unit["quantity"],
+                    "to_location_id": location_id,
+                    "source": "MANUAL_ALLOCATION",
+                    "operator_id": operator_id,
+                }
+            )
+        except DomainError as error:
+            if error.code in {
+                "LOCATION_CAPACITY_EXCEEDED",
+                "LOCATION_WEIGHT_CAPACITY_EXCEEDED",
+                "LOCATION_VOLUME_CAPACITY_EXCEEDED",
+            }:
+                return {
+                    "stored": False,
+                    "location_id": unit.get("location_id", ""),
+                    "strategy": "MANUAL",
+                    "error_code": error.code,
+                    "message": (
+                        "تم تسجيل الصندوق لكن المكان المختار لم يعد متاحا. "
+                        "اختر مكانا آخر من شاشة تغيير مكان صندوق."
+                    ),
+                }
+            raise
+        movements.append(movement["movement"])
+        return {
+            "stored": True,
+            "location_id": location_id,
+            "location_name": destination.get("name", ""),
+            "strategy": "MANUAL",
+            "error_code": "",
+            "message": "",
+        }
+
+    def relocate_box(self, payload: dict) -> dict:
+        """Move one whole box between storage locations without changing stock."""
+        if not isinstance(payload, dict):
+            raise DomainError("بيانات نقل الصندوق غير صحيحة.", code="INVALID_RELOCATION")
+
+        unit_id = validate_identifier(payload.get("unit_id"), "unit_id").upper()
+        to_location_id = validate_identifier(
+            payload.get("to_location_id"),
+            "to_location_id",
+        ).upper()
+        unit = self.repository.get_stock_unit(unit_id)
+        if not unit:
+            raise DomainError(
+                "الصندوق غير موجود في سجل المخزن.",
+                code="STOCK_UNIT_NOT_FOUND",
+                status_code=404,
+            )
+        destination = self.repository.get_location(to_location_id)
+        if not destination or not destination.get("active", True):
+            raise DomainError(
+                "مكان التخزين الجديد غير موجود او غير نشط.",
+                code="INVALID_RELOCATION_DESTINATION",
+                status_code=404,
+            )
+        if destination.get("location_type") != "STORAGE":
+            raise DomainError(
+                "اختر مكان تخزين فعليا لنقل الصندوق.",
+                code="RELOCATION_REQUIRES_STORAGE",
+            )
+        if unit.get("location_id") == to_location_id:
+            raise DomainError(
+                "الصندوق موجود بالفعل في هذا المكان.",
+                code="SAME_LOCATION",
+                status_code=409,
+            )
+        quantity = float(unit.get("quantity", 0) or 0)
+        if quantity <= 0:
+            raise DomainError(
+                "لا يمكن نقل صندوق فارغ او خرج من المخزن.",
+                code="INVALID_RELOCATION_BOX",
+                status_code=409,
+            )
+
+        operation_id = validate_identifier(
+            payload.get("operation_id") or _new_id("MOVE"),
+            "operation_id",
+        ).upper()
+        result = self.create_movement(
+            {
+                "event_id": f"{operation_id}-MOVE",
+                "movement_type": "MOVE",
+                "display_operation_type": "MOVE",
+                "unit_id": unit_id,
+                "quantity": quantity,
+                "to_location_id": to_location_id,
+                "source": str(payload.get("source", "INVENTORY_RELOCATION")).strip().upper()
+                or "INVENTORY_RELOCATION",
+                "operator_id": str(payload.get("operator_id", "")).strip(),
+                "reason": str(payload.get("reason", "")).strip(),
+            }
+        )
+        movement = result["movement"]
+        return {
+            "status": "success",
+            "message": f"تم نقل الصندوق من {movement.get('from_location_id', '')} الى {movement.get('to_location_id', '')}.",
+            "unit": self.repository.get_stock_unit(unit_id),
+            "movement": movement,
         }
 
     def _auto_store_unit(
