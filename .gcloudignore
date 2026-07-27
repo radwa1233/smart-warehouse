@@ -1,0 +1,13 @@
+.gcloudignore
+.git
+.gitignore
+.env
+.venv
+venv
+__pycache__/
+*.py[cod]
+*.log
+serviceAccountKey.json
+*service-account*.json
+firebase-key*.json
+SmartWarehouse/

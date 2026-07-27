@@ -1,0 +1,13 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.log
+.pytest_cache/
+.coverage
+htmlcov/
+serviceAccountKey.json
+*service-account*.json
+firebase-key*.json
+.DS_Store

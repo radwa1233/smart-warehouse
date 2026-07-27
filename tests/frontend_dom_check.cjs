@@ -1,0 +1,406 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { JSDOM } = require("jsdom");
+
+const projectRoot = path.resolve(__dirname, "..");
+const html = fs.readFileSync(path.join(projectRoot, "dashboard", "index.html"), "utf8");
+const script = fs.readFileSync(path.join(projectRoot, "dashboard", "app.js"), "utf8");
+
+const settings = {
+    warehouse_id: "WH-01",
+    warehouse_name: "Test Warehouse",
+    layout_type: "AISLE_RACK_LEVEL_BIN",
+    allocation_strategy: "ABC_SLOTTING",
+    default_tracking_type: "CONTAINER",
+    picking_strategy: "FIFO",
+    capacity_rules: {
+        enforce_units: true,
+        enforce_weight: false,
+        enforce_volume: false,
+    },
+    status: "ACTIVE",
+    config_version: 2,
+};
+
+const product = {
+    sku: "ITEM-1",
+    name: "Test item",
+    tracking_type: "CONTAINER",
+    units_per_box: 12,
+    generated_label_count: 1,
+    on_hand: 8,
+    available: 8,
+    safety_stock: 2,
+    lead_time_days: 7,
+    abc_class: "A",
+    fixed_location_id: "LOC-A-1",
+};
+
+const location = {
+    location_id: "LOC-A-1",
+    name: "Aisle A / Rack 1",
+    location_type: "STORAGE",
+    zone: "A",
+    aisle: "A",
+    rack: "1",
+    level: "1",
+    bin: "1",
+    capacity_units: 100,
+    current_units: 8,
+    travel_rank: 1,
+    abc_classes: ["A", "B", "C"],
+    active: true,
+};
+
+const responses = {
+    "/api/auth/status": {
+        status: "ok",
+        auth_required: true,
+    },
+    "/api/health": {
+        status: "ok",
+        backend: "firebase",
+        api_key_configured: true,
+    },
+    "/api/dashboard": {
+        settings,
+        stats: {
+            product_count: 1,
+            stock_unit_count: 1,
+            on_hand: 8,
+            available: 8,
+            receiving: 0,
+            picked: 0,
+            quarantine: 0,
+        },
+        low_stock_alerts: [],
+        analytics: {
+            space: { used: 8, capacity: 100, utilization_pct: 8 },
+            reorder_product_count: 0,
+            turnover_30d_estimate: 0.5,
+            average_travel_rank: 1,
+            allocation_strategy: "ABC_SLOTTING",
+            layout_type: "AISLE_RACK_LEVEL_BIN",
+            fixed_assignments_missing: 0,
+            intelligence: {
+                score: 91,
+                grade: "Excellent",
+                subscores: {
+                    space: 85,
+                    placement: 100,
+                    inventory: 100,
+                    setup: 100,
+                },
+                placement_compliance_pct: 100,
+                stored_box_count: 1,
+                compliant_box_count: 1,
+                relocation_candidate_count: 0,
+                critical_location_count: 0,
+                crowded_location_count: 0,
+                receiving_units: 0,
+                strategy_title: "Movement-based slotting is active",
+                strategy_description: "Fast-moving products are kept closer.",
+                settings_impact_message: "The analysis was recalculated for the current settings.",
+                recommendations: [
+                    {
+                        priority: "LOW",
+                        category: "Control",
+                        title: "Maintain the current warehouse setup",
+                        detail: "No critical issue was detected.",
+                        action: "Review the dashboard after major inbound batches.",
+                        impact: "Keeps performance stable.",
+                    },
+                ],
+                relocation_plan: [],
+            },
+            locations: [
+                {
+                    location_id: "LOC-A-1",
+                    name: "Aisle A / Rack 1",
+                    used: 8,
+                    capacity: 100,
+                    utilization_pct: 8,
+                    travel_rank: 1,
+                    abc_classes: ["A", "B", "C"],
+                },
+            ],
+            products: [
+                {
+                    sku: "ITEM-1",
+                    name: "Test item",
+                    abc_class: "A",
+                    available: 8,
+                    reorder_point: 2,
+                    reorder_now: false,
+                },
+            ],
+        },
+        recent_movements: [],
+    },
+    "/api/products": { products: [product] },
+    "/api/locations": { locations: [location] },
+    "/api/stock-units": {
+        stock_units: [
+            {
+                unit_id: "BOX-1",
+                sku: "ITEM-1",
+                tracking_type: "CONTAINER",
+                quantity: 8,
+                status: "AVAILABLE",
+                location_id: "LOC-A-1",
+            },
+        ],
+    },
+    "/api/settings": settings,
+    "/api/scan/resolve": {
+        status: "success",
+        entity_type: "CONTAINER",
+        entity_id: "ITEM-1-SN000001",
+        entity: {
+            container_id: "ITEM-1-SN000001",
+            sku: "ITEM-1",
+            units_per_box: 12,
+            status: "GENERATED",
+        },
+    },
+    "/api/simple-operations": {
+        status: "success",
+        operation_type: "IN",
+        message: "Box received and stored automatically.",
+        unit: {
+            unit_id: "ITEM-1-SN000001",
+            sku: "ITEM-1",
+            quantity: 12,
+            status: "AVAILABLE",
+            location_id: "LOC-A-1",
+        },
+        movements: [],
+    },
+    "/api/users": {
+        users: [
+            { username: "admin", role: "admin", active: true },
+            { username: "operator1", role: "operator", active: true },
+        ],
+    },
+};
+
+function jsonResponse(payload, status = 200) {
+    return {
+        ok: status >= 200 && status < 300,
+        status,
+        headers: new Headers({ "Content-Type": "application/json" }),
+        json: async () => JSON.parse(JSON.stringify(payload)),
+    };
+}
+
+async function waitForUi(milliseconds = 30) {
+    await new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+async function run() {
+    const dom = new JSDOM(html, {
+        url: "http://127.0.0.1:5000/",
+        runScripts: "outside-only",
+        pretendToBeVisual: true,
+    });
+    const { window } = dom;
+    const errors = [];
+    const fetchCalls = [];
+    let loggedInUser = null;
+    window.Headers = global.Headers;
+    window.scrollTo = () => {};
+    window.setInterval = () => 0;
+    window.console.error = (...items) => errors.push(items.join(" "));
+    window.fetch = async (requestPath, options = {}) => {
+        const parsed = new URL(String(requestPath), window.location.href);
+        const method = String(options.method || "GET").toUpperCase();
+        fetchCalls.push({ pathname: parsed.pathname, method, body: options.body });
+
+        if (parsed.pathname === "/api/me") {
+            return loggedInUser
+                ? jsonResponse({ status: "success", ...loggedInUser })
+                : jsonResponse({ status: "error", error: "UNAUTHENTICATED" }, 401);
+        }
+        if (parsed.pathname === "/api/login" && method === "POST") {
+            const body = JSON.parse(options.body);
+            loggedInUser = body.username === "operator1"
+                ? { username: "operator1", role: "operator" }
+                : { username: "admin", role: "admin" };
+            return jsonResponse({ status: "success", ...loggedInUser });
+        }
+        if (parsed.pathname === "/api/logout" && method === "POST") {
+            loggedInUser = null;
+            return jsonResponse({ status: "success" });
+        }
+        if (parsed.pathname === "/api/users" && method === "POST") {
+            const body = JSON.parse(options.body);
+            responses["/api/users"].users.push({
+                username: body.username,
+                role: body.role,
+                active: true,
+            });
+            return jsonResponse({
+                status: "success",
+                username: body.username,
+                role: body.role,
+            }, 201);
+        }
+        if (parsed.pathname === "/api/settings" && method === "POST") {
+            const body = JSON.parse(options.body);
+            Object.assign(settings, body, {
+                config_version: settings.config_version + 1,
+                status: "ACTIVE",
+            });
+            return jsonResponse({
+                status: "success",
+                settings,
+                reallocation_tasks_created: 0,
+            });
+        }
+        if (parsed.pathname === "/api/locations" && method === "POST") {
+            const body = JSON.parse(options.body);
+            responses["/api/locations"].locations.push({
+                ...body,
+                current_units: 0,
+            });
+            return jsonResponse({
+                status: "success",
+                location: {
+                    ...body,
+                    current_units: 0,
+                },
+            }, 201);
+        }
+        const payload = responses[parsed.pathname];
+        if (!payload) {
+            return jsonResponse({ message: `Missing mock for ${parsed.pathname}` }, 404);
+        }
+        return jsonResponse(payload);
+    };
+
+    window.eval(script);
+    window.document.dispatchEvent(new window.Event("DOMContentLoaded"));
+    await waitForUi();
+
+    assert.equal(errors.length, 0, errors.join("\n"));
+    assert.equal(window.document.documentElement.lang, "en");
+    assert.equal(window.document.documentElement.dir, "ltr");
+    assert.ok(!window.document.querySelector("#login-screen").classList.contains("hidden"));
+    assert.ok(window.document.querySelector("#app-shell").classList.contains("hidden"));
+
+    window.document.querySelector("#login-username").value = "admin";
+    window.document.querySelector("#login-password").value = "AdminPass123";
+    window.document.querySelector("#login-form").dispatchEvent(
+        new window.Event("submit", { bubbles: true, cancelable: true }),
+    );
+    await waitForUi(60);
+
+    assert.ok(window.document.querySelector("#login-screen").classList.contains("hidden"));
+    assert.ok(!window.document.querySelector("#app-shell").classList.contains("hidden"));
+    assert.equal(window.document.querySelector("#current-username").textContent, "admin");
+    assert.equal(window.document.querySelectorAll(".nav-item").length, 5);
+    assert.equal(window.document.querySelectorAll(".nav-item.hidden").length, 0);
+    assert.equal(window.document.querySelectorAll(".operation-card").length, 3);
+    assert.equal(window.document.querySelector(".welcome-card"), null);
+    assert.equal(window.document.querySelectorAll("#refresh-all").length, 1);
+    assert.equal(window.document.querySelectorAll(".support-footer a").length, 2);
+    assert.equal(window.document.querySelectorAll(".login-support a").length, 2);
+    assert.equal(window.document.querySelector(".equipment-integration"), null);
+    assert.equal(window.document.body.textContent.includes("Equipment & robot integration"), false);
+    assert.equal(window.document.querySelector("#stat-on-hand").textContent, "8");
+    assert.equal(window.document.querySelector("#stat-boxes").textContent, "1");
+    assert.match(window.document.querySelector("#warehouse-summary").textContent, /Test Warehouse/);
+    assert.equal(window.document.querySelectorAll("#products-table-body tr").length, 1);
+    assert.equal(window.document.querySelectorAll("#locations-table-body tr").length, 1);
+    assert.equal(window.document.querySelector("#analytics-space").textContent, "8%");
+    assert.equal(
+        window.document.querySelector("#analytics-space-detail").textContent,
+        "8 stored units ÷ 100 location capacity",
+    );
+    assert.equal(window.document.querySelector("#analytics-placement-detail").textContent.includes("1 of 1"), true);
+    assert.equal(window.document.querySelector("#calculation-total-units").textContent, "8 units = 8 stored");
+    assert.equal(window.document.querySelector("#calculation-capacity").textContent, "8 ÷ 100 = 8%");
+    assert.equal(window.document.querySelector("#intelligence-score").textContent, "91");
+    assert.match(window.document.querySelector("#strategy-insight-title").textContent, /Movement-based/);
+    assert.equal(window.document.querySelectorAll("#recommendations-list .recommendation-card").length, 1);
+    assert.equal(window.document.querySelectorAll(".report-actions a").length, 2);
+    assert.equal(window.document.querySelectorAll("#stock-units-table-body tr").length, 1);
+    assert.equal(window.document.querySelector("#qr-batch-product").value, "ITEM-1");
+    assert.equal(window.document.querySelector("#qr-batch-count").value, "100");
+    assert.equal(window.document.querySelector("[data-access-key]"), null);
+    assert.equal(/[\u0600-\u06ff]/.test(window.document.body.textContent), false);
+
+    window.document.querySelector('[data-operation="IN"]').click();
+    assert.ok(window.document.querySelector("#view-operations").classList.contains("active"));
+    window.document.querySelector("#scan-input").value = "SIGNED-QR-FROM-USB-SCANNER";
+    window.document.querySelector("#scan-form").dispatchEvent(
+        new window.Event("submit", { bubbles: true, cancelable: true }),
+    );
+    await waitForUi();
+    assert.equal(window.document.querySelector("#scan-box-id").textContent, "ITEM-1-SN000001");
+    assert.equal(window.document.querySelector("#scan-quantity").textContent, "12 units");
+    assert.ok(!window.document.querySelector("#operation-details").classList.contains("hidden"));
+
+    window.document.querySelector("#confirm-operation").click();
+    await waitForUi(50);
+    assert.ok(
+        fetchCalls.some(
+            (call) => call.pathname === "/api/simple-operations" && call.method === "POST",
+        ),
+    );
+    assert.match(
+        window.document.querySelector("#operation-result").textContent,
+        /Box received and stored automatically/,
+    );
+
+    window.document.querySelector('[data-view="settings"]').click();
+    await waitForUi();
+    assert.ok(window.document.querySelector("#view-settings").classList.contains("active"));
+    window.document.querySelector("#setting-name").value = "Updated Warehouse";
+    window.document.querySelector("#settings-form").dispatchEvent(
+        new window.Event("submit", { bubbles: true, cancelable: true }),
+    );
+    await waitForUi(50);
+    assert.ok(
+        fetchCalls.some((call) => call.pathname === "/api/settings" && call.method === "POST"),
+    );
+    assert.match(window.document.querySelector("#settings-result").textContent, /settings saved/i);
+    assert.match(window.document.querySelector("#warehouse-summary").textContent, /Updated Warehouse/);
+
+    window.document.querySelector('[data-view="users"]').click();
+    await waitForUi();
+    assert.ok(window.document.querySelector("#view-users").classList.contains("active"));
+    assert.equal(window.document.querySelectorAll("#users-table-body tr").length, 2);
+    window.document.querySelector("#new-username").value = "operator2";
+    window.document.querySelector("#new-user-password").value = "OperatorPass123";
+    window.document.querySelector("#user-form").dispatchEvent(
+        new window.Event("submit", { bubbles: true, cancelable: true }),
+    );
+    await waitForUi(50);
+    assert.match(window.document.querySelector("#user-result").textContent, /operator2 was created/);
+    assert.equal(window.document.querySelectorAll("#users-table-body tr").length, 3);
+
+    window.document.querySelector("#logout-button").click();
+    await waitForUi();
+    window.document.querySelector("#login-username").value = "operator1";
+    window.document.querySelector("#login-password").value = "OperatorPass123";
+    window.document.querySelector("#login-form").dispatchEvent(
+        new window.Event("submit", { bubbles: true, cancelable: true }),
+    );
+    await waitForUi(60);
+    assert.equal(window.document.querySelector("#current-role").textContent, "Operator");
+    assert.equal(window.document.querySelectorAll(".nav-item.admin-only.hidden").length, 3);
+
+    const ids = [...window.document.querySelectorAll("[id]")].map((element) => element.id);
+    assert.equal(new Set(ids).size, ids.length, "Duplicate HTML ids detected");
+    console.log("Frontend DOM check passed.");
+    dom.window.close();
+}
+
+run().catch((error) => {
+    console.error(error);
+    process.exit(1);
+});

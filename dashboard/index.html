@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="light">
+    <title>Smart Warehouse</title>
+    <link rel="stylesheet" href="/dashboard/styles.css">
+    <script defer src="/dashboard/vendor/html5-qrcode.min.js"></script>
+    <script defer src="/dashboard/app.js"></script>
+</head>
+<body>
+    <section id="login-screen" class="login-screen hidden" aria-labelledby="login-title">
+        <div class="login-card">
+            <div class="login-brand">
+                <span class="brand-mark" aria-hidden="true">W</span>
+                <div>
+                    <strong>Smart Warehouse</strong>
+                    <small>Secure warehouse access</small>
+                </div>
+            </div>
+            <div>
+                <p class="eyebrow">Welcome back</p>
+                <h1 id="login-title">Sign in to continue</h1>
+                <p class="login-copy">Use the warehouse account provided by your administrator.</p>
+            </div>
+            <form id="login-form" class="simple-form">
+                <label class="field">
+                    <span>Username</span>
+                    <input id="login-username" required type="text" autocomplete="username" autofocus>
+                </label>
+                <label class="field">
+                    <span>Password</span>
+                    <input id="login-password" required type="password" autocomplete="current-password">
+                </label>
+                <button id="login-button" class="button button-primary full-width" type="submit">Sign in</button>
+                <div id="login-result" class="result-box hidden" aria-live="polite"></div>
+            </form>
+            <p class="login-help">On first setup, the administrator login is saved outside the project in the protected SmartWarehouse credentials folder.</p>
+            <div class="support-links login-support" aria-label="Support contacts">
+                <strong>Need help?</strong>
+                <a href="tel:+201011700521">+20 10 11700521</a>
+                <a href="https://wa.me/201553091284" target="_blank" rel="noopener">+20 1553091284 on WhatsApp</a>
+            </div>
+        </div>
+    </section>
+
+    <div id="app-shell" class="hidden">
+    <header class="topbar">
+        <button class="brand" type="button" data-view="dashboard" aria-label="Go to home">
+            <span class="brand-mark" aria-hidden="true">W</span>
+            <span>
+                <strong>Smart Warehouse</strong>
+                <small id="warehouse-summary">Connecting to your warehouse…</small>
+            </span>
+        </button>
+        <div class="topbar-actions">
+            <span id="connection-status" class="connection pending">
+                <span class="connection-dot"></span>
+                <span>Connecting</span>
+            </span>
+            <div id="user-menu" class="user-menu">
+                <span class="user-avatar" aria-hidden="true">U</span>
+                <span>
+                    <strong id="current-username">Local user</strong>
+                    <small id="current-role">Administrator</small>
+                </span>
+                <button id="logout-button" class="logout-button" type="button">Sign out</button>
+            </div>
+        </div>
+    </header>
+
+    <nav class="main-nav" aria-label="Main navigation">
+        <button class="nav-item active" data-view="dashboard" type="button">Home</button>
+        <button class="nav-item admin-only" data-view="products" type="button">Products &amp; QR</button>
+        <button class="nav-item" data-view="inventory" type="button">Inventory</button>
+        <button class="nav-item admin-only" data-view="settings" type="button">Warehouse Settings</button>
+        <button class="nav-item admin-only" data-view="users" type="button">Users</button>
+    </nav>
+
+    <main class="page-shell">
+        <div id="toast-region" class="toast-region" aria-live="polite"></div>
+
+        <section class="view active" id="view-dashboard">
+            <div class="home-toolbar">
+                <h1>Quick operations</h1>
+                <button id="refresh-all" class="button button-secondary button-small" type="button" aria-label="Refresh warehouse data">↻ Refresh</button>
+            </div>
+
+            <div class="operation-grid" aria-label="Warehouse operations">
+                <button class="operation-card operation-in" data-operation="IN" type="button">
+                    <span class="operation-icon" aria-hidden="true">↓</span>
+                    <span>
+                        <strong>Box In</strong>
+                        <small>Receive and add to inventory</small>
+                    </span>
+                    <span class="card-arrow" aria-hidden="true">→</span>
+                </button>
+                <button class="operation-card operation-out" data-operation="OUT" type="button">
+                    <span class="operation-icon" aria-hidden="true">↑</span>
+                    <span>
+                        <strong>Box Out</strong>
+                        <small>Ship and deduct from inventory</small>
+                    </span>
+                    <span class="card-arrow" aria-hidden="true">→</span>
+                </button>
+                <button class="operation-card operation-return" data-operation="RETURN" type="button">
+                    <span class="operation-icon" aria-hidden="true">↶</span>
+                    <span>
+                        <strong>Retrieve Box</strong>
+                        <small>Return a shipped box with a reason</small>
+                    </span>
+                    <span class="card-arrow" aria-hidden="true">→</span>
+                </button>
+            </div>
+
+            <div class="stats-grid">
+                <article class="stat-card">
+                    <span>Units in stock</span>
+                    <strong id="stat-on-hand">0</strong>
+                    <small id="stat-on-hand-detail">All units currently inside</small>
+                </article>
+                <article class="stat-card">
+                    <span>Boxes in warehouse</span>
+                    <strong id="stat-boxes">0</strong>
+                    <small>Physical boxes currently inside</small>
+                </article>
+                <article class="stat-card">
+                    <span>Products</span>
+                    <strong id="stat-products">0</strong>
+                    <small>Registered SKUs</small>
+                </article>
+                <article class="stat-card">
+                    <span>Stock alerts</span>
+                    <strong id="stat-alerts">0</strong>
+                    <small id="stat-alerts-detail">Products needing stock review</small>
+                </article>
+            </div>
+
+            <article class="panel analytics-panel">
+                <div class="intelligence-heading">
+                    <div>
+                        <p class="eyebrow">Warehouse overview</p>
+                        <h2>Stock and storage health</h2>
+                        <p>A simple view of what is stored, what is waiting, and what should be fixed next.</p>
+                    </div>
+                    <div class="report-actions admin-only">
+                        <a class="button button-secondary button-small" href="/api/reports/warehouse.csv" download>Download CSV</a>
+                        <a class="button button-primary button-small" href="/api/reports/warehouse.pdf" download>Download PDF report</a>
+                    </div>
+                </div>
+
+                <div class="intelligence-hero">
+                    <div id="intelligence-score-ring" class="score-ring" style="--score: 0">
+                        <div>
+                            <strong id="intelligence-score">0</strong>
+                            <span>/ 100</span>
+                            <small>Overall score</small>
+                        </div>
+                    </div>
+                    <div class="intelligence-summary">
+                        <div class="analytics-context">
+                            <span id="intelligence-grade" class="health-grade">Waiting for data</span>
+                            <span id="analytics-layout" class="badge neutral">Layout —</span>
+                            <span id="analytics-strategy" class="badge">Strategy —</span>
+                        </div>
+                        <h3 id="strategy-insight-title">Analyzing your warehouse setup</h3>
+                        <p id="strategy-insight-text">The system is checking capacity, product movement, and current box locations.</p>
+                        <div id="settings-impact-note" class="settings-impact-note"></div>
+                    </div>
+                </div>
+
+                <div class="analytics-cards intelligence-kpis">
+                    <div class="analytics-card">
+                        <span>Storage capacity used</span>
+                        <strong id="analytics-space">0%</strong>
+                        <small id="analytics-space-detail">0 stored units ÷ 0 location capacity</small>
+                        <div class="mini-meter"><span id="analytics-space-meter" style="width: 0%"></span></div>
+                    </div>
+                    <div class="analytics-card">
+                        <span>Boxes in the right location</span>
+                        <strong id="analytics-placement">0%</strong>
+                        <small id="analytics-placement-detail">0 of 0 stored boxes follow the selected method</small>
+                        <div class="mini-meter"><span id="analytics-placement-meter" style="width: 0%"></span></div>
+                    </div>
+                    <div class="analytics-card">
+                        <span>Products with enough stock</span>
+                        <strong id="analytics-inventory">0 / 0</strong>
+                        <small id="analytics-inventory-detail">0 products need stock review</small>
+                        <div class="mini-meter"><span id="analytics-inventory-meter" style="width: 0%"></span></div>
+                    </div>
+                    <div class="analytics-card">
+                        <span>Current priority</span>
+                        <strong id="analytics-risk">All clear</strong>
+                        <small id="analytics-risk-detail">No urgent capacity issue</small>
+                    </div>
+                </div>
+                <span id="analytics-turnover" class="hidden">0×</span>
+                <span id="analytics-travel" class="hidden">0</span>
+                <div id="analytics-warning" class="result-box warning hidden"></div>
+
+                <details class="calculation-guide">
+                    <summary>How are these numbers calculated?</summary>
+                    <div class="calculation-grid">
+                        <div>
+                            <strong>Total units</strong>
+                            <span id="calculation-total-units">0 units</span>
+                            <small>All product units currently inside, including Receiving.</small>
+                        </div>
+                        <div>
+                            <strong>Storage capacity used</strong>
+                            <span id="calculation-capacity">0 ÷ 0 = 0%</span>
+                            <small>Stored units divided by capacities entered for active storage locations. This is not square metres.</small>
+                        </div>
+                        <div>
+                            <strong>Stock alert</strong>
+                            <span>Available stock ≤ reorder point</span>
+                            <small>Reorder point = safety stock + average daily Box Out × supplier lead time.</small>
+                        </div>
+                        <div>
+                            <strong>Right location</strong>
+                            <span id="calculation-placement">0 of 0 boxes</span>
+                            <small>Checks stored boxes against the placement method selected in Warehouse Settings.</small>
+                        </div>
+                    </div>
+                </details>
+
+                <div class="intelligence-section-heading">
+                    <div>
+                        <p class="eyebrow">Action plan</p>
+                        <h3>What should be improved next?</h3>
+                    </div>
+                    <span id="recommendation-count" class="badge neutral">0 recommendations</span>
+                </div>
+                <div id="recommendations-list" class="recommendations-list"></div>
+
+                <div class="analytics-visual-grid">
+                    <div class="analytics-visual-card">
+                        <div class="visual-card-heading">
+                            <div>
+                                <p class="eyebrow">Location capacity</p>
+                                <h3>Stored units in each location</h3>
+                            </div>
+                        </div>
+                        <div id="analytics-location-map" class="location-map"></div>
+                    </div>
+                    <div class="analytics-visual-card">
+                        <div class="visual-card-heading">
+                            <div>
+                                <p class="eyebrow">Product movement</p>
+                                <h3>Fast and slow moving products</h3>
+                            </div>
+                        </div>
+                        <div id="analytics-abc-summary" class="abc-summary"></div>
+                    </div>
+                </div>
+
+                <details class="analytics-details">
+                    <summary>Open detailed warehouse tables</summary>
+                    <div class="analytics-tables">
+                        <div>
+                            <h3>Location utilization</h3>
+                            <div class="table-wrap">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>Location</th>
+                                            <th>Used / capacity</th>
+                                            <th>Utilization</th>
+                                            <th>Distance</th>
+                                            <th>ABC</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="analytics-locations-body"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div>
+                            <h3>Product planning</h3>
+                            <div class="table-wrap">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>Product</th>
+                                            <th>ABC</th>
+                                            <th>Available</th>
+                                            <th>Reorder point</th>
+                                            <th>Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="analytics-products-body"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </details>
+            </article>
+
+            <article class="panel">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">Recent activity</p>
+                        <h2>Latest operations</h2>
+                    </div>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Operation</th>
+                                <th>Box</th>
+                                <th>Product</th>
+                                <th>Quantity</th>
+                                <th>Operator</th>
+                                <th>Time</th>
+                            </tr>
+                        </thead>
+                        <tbody id="movements-table-body"></tbody>
+                    </table>
+                </div>
+            </article>
+
+        </section>
+
+        <section class="view" id="view-operations">
+            <button class="back-link" data-view="dashboard" type="button">← Back to Home</button>
+
+            <div class="operation-page-heading">
+                <span id="active-operation-icon" class="operation-icon large" aria-hidden="true">↓</span>
+                <div>
+                    <p class="eyebrow">Guided operation</p>
+                    <h1 id="active-operation-title">Box In</h1>
+                    <p id="active-operation-help">Scan a new box QR. Its product and fixed quantity will be loaded automatically.</p>
+                </div>
+            </div>
+
+            <div class="operation-switcher" aria-label="Change operation">
+                <button class="operation-choice active" data-operation="IN" type="button">In</button>
+                <button class="operation-choice" data-operation="OUT" type="button">Out</button>
+                <button class="operation-choice" data-operation="RETURN" type="button">Retrieve</button>
+            </div>
+
+            <div class="scan-layout">
+                <article class="panel scan-panel">
+                    <div class="step-label"><span>1</span> Scan the box</div>
+                    <form id="scan-form" class="scan-form">
+                        <label class="field">
+                            <span>Handheld QR scanner or box ID</span>
+                            <input id="scan-input" type="text" autocomplete="off" placeholder="Scan the code, then press Enter">
+                        </label>
+                        <button class="button button-primary" type="submit">Read code</button>
+                    </form>
+                    <div class="camera-row">
+                        <span>Or use this device's camera</span>
+                        <div>
+                            <button id="start-scanner" class="button button-secondary button-small" type="button">Open camera</button>
+                            <button id="stop-scanner" class="button button-plain button-small" type="button">Close</button>
+                        </div>
+                    </div>
+                    <div id="reader" class="reader"></div>
+                    <p class="scan-hint">Works with a USB scanner, device camera, or a manually entered box ID.</p>
+                </article>
+
+                <article class="panel confirm-panel">
+                    <div class="step-label"><span>2</span> Review and confirm</div>
+                    <div id="operation-placeholder" class="operation-placeholder">
+                        <span class="placeholder-icon" aria-hidden="true">⌁</span>
+                        <strong>Waiting for a scan</strong>
+                        <p>The box information will appear here automatically.</p>
+                    </div>
+                    <div id="operation-details" class="hidden">
+                        <div class="box-found">
+                            <span class="success-mark" aria-hidden="true">✓</span>
+                            <div>
+                                <small>Box identified</small>
+                                <strong id="scan-box-id">—</strong>
+                            </div>
+                        </div>
+                        <dl class="detail-list">
+                            <div><dt>Product</dt><dd id="scan-product">—</dd></div>
+                            <div><dt>Quantity</dt><dd id="scan-quantity">—</dd></div>
+                            <div><dt>Current status</dt><dd id="scan-status">—</dd></div>
+                            <div><dt>Current location</dt><dd id="scan-location">—</dd></div>
+                        </dl>
+                        <label id="retrieve-reason-field" class="field hidden">
+                            <span>Why is this box being retrieved?</span>
+                            <input id="retrieve-reason" type="text" maxlength="160" placeholder="Example: customer return or delivery rejected">
+                        </label>
+                        <button id="confirm-operation" class="button button-primary full-width" type="button">Confirm operation</button>
+                    </div>
+                    <div id="operation-result" class="result-box hidden" aria-live="polite"></div>
+                </article>
+            </div>
+        </section>
+
+        <section class="view" id="view-products">
+            <div class="section-heading">
+                <div>
+                    <p class="eyebrow">One-time setup</p>
+                    <h1>Products &amp; QR Codes</h1>
+                    <p>Add the product once, then choose how many box labels you need.</p>
+                </div>
+            </div>
+
+            <div class="two-column">
+                <article class="panel">
+                    <div class="step-label"><span>1</span> Product details</div>
+                    <form id="product-form" class="simple-form">
+                        <label class="field">
+                            <span>Product SKU</span>
+                            <input id="product-sku" required type="text" placeholder="ITEM-104">
+                        </label>
+                        <label class="field">
+                            <span>Product name</span>
+                            <input id="product-name" required type="text" placeholder="Example: Mineral Water">
+                        </label>
+                        <label class="field">
+                            <span>Fixed units in each box</span>
+                            <input id="product-units-per-box" required type="number" min="1" step="1" value="1">
+                        </label>
+                        <div class="compact-fields">
+                            <label class="field">
+                                <span>Safety stock</span>
+                                <input id="product-safety-stock" required type="number" min="0" step="1" value="2">
+                            </label>
+                            <label class="field">
+                                <span>Supplier lead time (days)</span>
+                                <input id="product-lead-time" required type="number" min="1" max="365" step="1" value="7">
+                            </label>
+                        </div>
+                        <label class="field">
+                            <span>Fixed storage location</span>
+                            <select id="product-fixed-location">
+                                <option value="">No fixed location</option>
+                            </select>
+                        </label>
+                        <p class="form-note">Used only by Fixed product locations. The QR keeps the box identity only; its location stays in Firebase and can change without reprinting.</p>
+                        <button class="button button-primary full-width" type="submit">Save product</button>
+                        <div id="product-result" class="result-box hidden" aria-live="polite"></div>
+                    </form>
+                </article>
+
+                <article class="panel">
+                    <div class="step-label"><span>2</span> Generate box labels</div>
+                    <form id="qr-batch-form" class="simple-form">
+                        <label class="field">
+                            <span>Select product</span>
+                            <select id="qr-batch-product" required>
+                                <option value="">Select a product</option>
+                            </select>
+                        </label>
+                        <label class="field">
+                            <span>Number of boxes / QR codes</span>
+                            <input id="qr-batch-count" required type="number" min="1" max="5000" step="1" value="100">
+                        </label>
+                        <div id="qr-batch-summary" class="calculation-box">Select a product to see the total unit count.</div>
+                        <button id="generate-qr-batch" class="button button-primary full-width" type="submit">Generate and download</button>
+                        <div id="qr-batch-result" class="result-box hidden" aria-live="polite"></div>
+                    </form>
+                </article>
+            </div>
+
+            <article class="panel">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">Registered products</p>
+                        <h2>Product list</h2>
+                    </div>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>SKU</th>
+                                <th>Product</th>
+                                <th>Units / box</th>
+                                <th>Generated labels</th>
+                                <th>Current stock</th>
+                                <th>ABC</th>
+                                <th>Fixed location</th>
+                            </tr>
+                        </thead>
+                        <tbody id="products-table-body"></tbody>
+                    </table>
+                </div>
+            </article>
+        </section>
+
+        <section class="view" id="view-inventory">
+            <div class="section-heading">
+                <div>
+                    <p class="eyebrow">Current state</p>
+                    <h1>Inventory</h1>
+                    <p>Every box, its current quantity, status, and location in one view.</p>
+                </div>
+                <label class="search-field">
+                    <span class="sr-only">Search inventory</span>
+                    <input id="inventory-search" type="search" placeholder="Search by box ID or product">
+                </label>
+            </div>
+
+            <article class="panel">
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Box</th>
+                                <th>Product</th>
+                                <th>Quantity</th>
+                                <th>Status</th>
+                                <th>Location</th>
+                            </tr>
+                        </thead>
+                        <tbody id="stock-units-table-body"></tbody>
+                    </table>
+                </div>
+            </article>
+        </section>
+
+        <section class="view" id="view-settings">
+            <div class="section-heading">
+                <div>
+                    <p class="eyebrow">Simple setup</p>
+                    <h1>How does your warehouse work?</h1>
+                    <p>Choose the closest description. Changing these settings never changes a printed QR code.</p>
+                </div>
+                <div class="settings-meta">
+                    <span id="settings-version" class="badge">Version —</span>
+                    <span id="settings-status" class="badge success">Ready</span>
+                </div>
+            </div>
+
+            <form id="settings-form">
+                <article class="panel settings-section">
+                    <div class="step-label"><span>1</span> Warehouse name</div>
+                    <label class="field">
+                        <span>Name shown at the top of the system</span>
+                        <input id="setting-name" required type="text" placeholder="Main Warehouse">
+                    </label>
+                </article>
+
+                <article class="panel settings-section">
+                    <div class="step-label"><span>2</span> How do you name storage locations?</div>
+                    <div class="choice-grid">
+                        <label class="choice-card">
+                            <input type="radio" name="layout_type" value="ZONE_ONLY">
+                            <span class="choice-check">✓</span>
+                            <strong>Zones only</strong>
+                            <small>Example: Zone A, Zone B</small>
+                        </label>
+                        <label class="choice-card">
+                            <input type="radio" name="layout_type" value="AISLE_RACK_BIN">
+                            <span class="choice-check">✓</span>
+                            <strong>Aisle, rack, and bin</strong>
+                            <small>Example: Aisle 1 → Rack 2 → Bin 4</small>
+                        </label>
+                        <label class="choice-card">
+                            <input type="radio" name="layout_type" value="AISLE_RACK_LEVEL_BIN">
+                            <span class="choice-check">✓</span>
+                            <strong>Multi-level racking</strong>
+                            <small>Aisle, rack, level, and bin</small>
+                        </label>
+                        <label class="choice-card">
+                            <input type="radio" name="layout_type" value="FLOOR_STORAGE">
+                            <span class="choice-check">✓</span>
+                            <strong>Floor storage</strong>
+                            <small>Large zones without racks</small>
+                        </label>
+                    </div>
+                </article>
+
+                <article class="panel settings-section">
+                    <div class="step-label"><span>3</span> How should the system place each box?</div>
+                    <div class="choice-grid">
+                        <label class="choice-card recommended">
+                            <input type="radio" name="allocation_strategy" value="DYNAMIC_RANDOM">
+                            <span class="choice-check">✓</span>
+                            <span class="recommendation">Easiest</span>
+                            <strong>Automatic and flexible</strong>
+                            <small>Chooses a suitable empty location automatically</small>
+                        </label>
+                        <label class="choice-card">
+                            <input type="radio" name="allocation_strategy" value="NEAREST_AVAILABLE">
+                            <span class="choice-check">✓</span>
+                            <strong>Nearest available</strong>
+                            <small>Reduces travel time and distance</small>
+                        </label>
+                        <label class="choice-card">
+                            <input type="radio" name="allocation_strategy" value="ABC_SLOTTING">
+                            <span class="choice-check">✓</span>
+                            <strong>Movement-based ABC</strong>
+                            <small>Fast-moving products stay closer</small>
+                        </label>
+                        <label class="choice-card">
+                            <input type="radio" name="allocation_strategy" value="FIXED_SLOTTING">
+                            <span class="choice-check">✓</span>
+                            <strong>Fixed product locations</strong>
+                            <small>Each product has a dedicated location</small>
+                        </label>
+                    </div>
+                </article>
+
+                <div class="settings-actions">
+                    <button id="save-settings" class="button button-primary" type="submit">Save warehouse setup</button>
+                    <button id="reload-settings" class="button button-secondary" type="button">Cancel changes</button>
+                </div>
+                <div id="settings-result" class="result-box hidden" aria-live="polite"></div>
+            </form>
+
+            <article class="panel settings-section location-manager">
+                <div class="panel-heading">
+                    <div>
+                        <p class="eyebrow">Storage map</p>
+                        <h2>Create real storage locations</h2>
+                        <p class="panel-copy">Capacity controls where boxes can be placed. Distance rank 1 is the closest location to the gate.</p>
+                    </div>
+                </div>
+                <form id="location-form" class="location-form">
+                    <label class="field">
+                        <span>Location ID</span>
+                        <input id="location-id" required type="text" placeholder="LOC-A01-R01-L01-B01">
+                    </label>
+                    <label class="field">
+                        <span>Display name</span>
+                        <input id="location-name" required type="text" placeholder="Aisle 01 / Rack 01 / Level 01 / Bin 01">
+                    </label>
+                    <label class="field location-structure-field" data-location-field="zone">
+                        <span>Zone</span>
+                        <input id="location-zone" type="text" placeholder="A">
+                    </label>
+                    <label class="field location-structure-field" data-location-field="aisle">
+                        <span>Aisle</span>
+                        <input id="location-aisle" type="text" placeholder="01">
+                    </label>
+                    <label class="field location-structure-field" data-location-field="rack">
+                        <span>Rack</span>
+                        <input id="location-rack" type="text" placeholder="01">
+                    </label>
+                    <label class="field location-structure-field" data-location-field="level">
+                        <span>Level</span>
+                        <input id="location-level" type="text" placeholder="01">
+                    </label>
+                    <label class="field location-structure-field" data-location-field="bin">
+                        <span>Bin</span>
+                        <input id="location-bin" type="text" placeholder="01">
+                    </label>
+                    <label class="field">
+                        <span>Capacity (product units)</span>
+                        <input id="location-capacity" required type="number" min="1" step="1" value="100">
+                        <small>Example: 100 means this location can hold 100 product units. It is not square metres.</small>
+                    </label>
+                    <label class="field">
+                        <span>Distance rank</span>
+                        <input id="location-travel-rank" required type="number" min="0" step="1" value="1">
+                    </label>
+                    <label class="field">
+                        <span>Allowed ABC classes</span>
+                        <select id="location-abc-classes">
+                            <option value="A,B,C">A, B, and C</option>
+                            <option value="A">A only — fastest moving</option>
+                            <option value="B">B only</option>
+                            <option value="C">C only — slowest moving</option>
+                            <option value="A,B">A and B</option>
+                            <option value="B,C">B and C</option>
+                        </select>
+                    </label>
+                    <button id="save-location" class="button button-primary" type="submit">Save location</button>
+                </form>
+                <div id="location-result" class="result-box hidden" aria-live="polite"></div>
+                <div class="table-wrap location-table">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Location</th>
+                                <th>Address</th>
+                                <th>Used / capacity</th>
+                                <th>Distance</th>
+                                <th>ABC classes</th>
+                            </tr>
+                        </thead>
+                        <tbody id="locations-table-body"></tbody>
+                    </table>
+                </div>
+            </article>
+        </section>
+
+        <section class="view" id="view-users">
+            <div class="section-heading">
+                <div>
+                    <p class="eyebrow">Administrator only</p>
+                    <h1>Warehouse Users</h1>
+                    <p>Create operator accounts so every warehouse movement records who performed it.</p>
+                </div>
+            </div>
+
+            <div class="two-column users-layout">
+                <article class="panel">
+                    <div class="step-label"><span>1</span> Create a user</div>
+                    <form id="user-form" class="simple-form">
+                        <label class="field">
+                            <span>Username</span>
+                            <input id="new-username" required type="text" minlength="3" maxlength="32" autocomplete="off" placeholder="operator1">
+                        </label>
+                        <label class="field">
+                            <span>Temporary password</span>
+                            <input id="new-user-password" required type="password" minlength="8" autocomplete="new-password">
+                        </label>
+                        <label class="field">
+                            <span>Role</span>
+                            <select id="new-user-role">
+                                <option value="operator">Operator — daily operations</option>
+                                <option value="admin">Administrator — full setup access</option>
+                            </select>
+                        </label>
+                        <button id="create-user-button" class="button button-primary full-width" type="submit">Create user</button>
+                        <div id="user-result" class="result-box hidden" aria-live="polite"></div>
+                    </form>
+                </article>
+
+                <article class="panel">
+                    <div class="panel-heading">
+                        <div>
+                            <p class="eyebrow">Active accounts</p>
+                            <h2>Team access</h2>
+                        </div>
+                    </div>
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Username</th>
+                                    <th>Role</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody id="users-table-body"></tbody>
+                        </table>
+                    </div>
+                </article>
+            </div>
+        </section>
+
+        <footer class="support-footer">
+            <span>Smart Warehouse Support</span>
+            <a href="tel:+201011700521">+20 10 11700521</a>
+            <a href="https://wa.me/201553091284" target="_blank" rel="noopener">+20 1553091284 on WhatsApp</a>
+        </footer>
+    </main>
+    </div>
+</body>
+</html>
