@@ -7,6 +7,7 @@
     <title>Smart Warehouse</title>
     <link rel="stylesheet" href="/dashboard/styles.css">
     <script defer src="/dashboard/vendor/html5-qrcode.min.js"></script>
+    <script defer src="/dashboard/i18n.js"></script>
     <script defer src="/dashboard/app.js"></script>
 </head>
 <body>
@@ -19,6 +20,13 @@
                     <small>دخول آمن لنظام المخزن</small>
                 </div>
             </div>
+            <label class="language-picker login-language-picker">
+                <span>اللغة</span>
+                <select class="language-selector" aria-label="اختيار اللغة">
+                    <option value="ar">العربية</option>
+                    <option value="en">English</option>
+                </select>
+            </label>
             <div>
                 <p class="eyebrow">اهلا بعودتك</p>
                 <h1 id="login-title">سجل الدخول للمتابعة</h1>
@@ -55,6 +63,13 @@
             </span>
         </button>
         <div class="topbar-actions">
+            <label class="language-picker">
+                <span>اللغة</span>
+                <select class="language-selector" aria-label="اختيار اللغة">
+                    <option value="ar">العربية</option>
+                    <option value="en">English</option>
+                </select>
+            </label>
             <span id="connection-status" class="connection pending">
                 <span class="connection-dot"></span>
                 <span>جار الاتصال</span>
@@ -263,7 +278,7 @@
                 </div>
                 <div id="recommendations-list" class="recommendations-list"></div>
 
-                <div class="analytics-visual-grid">
+                <div class="analytics-visual-grid analytics-visual-grid-single">
                     <div class="analytics-visual-card">
                         <div class="visual-card-heading">
                             <div>
@@ -272,15 +287,6 @@
                             </div>
                         </div>
                         <div id="analytics-location-map" class="location-map"></div>
-                    </div>
-                    <div class="analytics-visual-card">
-                        <div class="visual-card-heading">
-                            <div>
-                                <p class="eyebrow">حركة المنتجات</p>
-                                <h3>المنتجات السريعة والبطيئة</h3>
-                            </div>
-                        </div>
-                        <div id="analytics-abc-summary" class="abc-summary"></div>
                     </div>
                 </div>
 
@@ -477,7 +483,8 @@
                             </select>
                         </label>
                         <p class="form-note">يستخدم فقط مع نظام المكان الثابت والـQR يحتفظ بهوية الصندوق فقط لذلك يمكن تغيير المكان من Firebase بدون طباعة كود جديد</p>
-                        <button class="button button-primary full-width" type="submit">حفظ المنتج</button>
+                        <button id="save-product-button" class="button button-primary full-width" type="submit">حفظ المنتج</button>
+                        <button id="cancel-product-edit" class="button button-secondary full-width hidden" type="button">الغاء تعديل المنتج</button>
                         <div id="product-result" class="result-box hidden" aria-live="polite"></div>
                     </form>
                 </article>
@@ -523,6 +530,7 @@
                                 <th>الرصيد الحالي</th>
                                 <th>ABC</th>
                                 <th>المكان الثابت</th>
+                                <th>تعديل</th>
                             </tr>
                         </thead>
                         <tbody id="products-table-body"></tbody>

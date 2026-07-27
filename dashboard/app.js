@@ -113,22 +113,24 @@ function byId(id) {
 }
 
 function setText(id, value) {
-    byId(id).textContent = value === null || value === undefined ? "" : String(value);
+    const text = value === null || value === undefined ? "" : String(value);
+    byId(id).textContent = window.WMSI18n?.translate(text) || text;
 }
 
 function number(value) {
-    return new Intl.NumberFormat("ar-EG", { maximumFractionDigits: 4 }).format(Number(value || 0));
+    const language = window.wmsLanguage === "en" ? "en-GB" : "ar-EG";
+    return new Intl.NumberFormat(language, { maximumFractionDigits: 4 }).format(Number(value || 0));
 }
 
 function money(value) {
-    return `${number(value)} ج.م`;
+    return window.wmsLanguage === "en" ? `EGP ${number(value)}` : `${number(value)} ج.م`;
 }
 
 function formatDate(value) {
     if (!value) return "—";
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return String(value);
-    return new Intl.DateTimeFormat("ar-EG", {
+    return new Intl.DateTimeFormat(window.wmsLanguage === "en" ? "en-GB" : "ar-EG", {
         dateStyle: "medium",
         timeStyle: "short",
     }).format(date);
@@ -397,47 +399,6 @@ function renderLocationMap(locations) {
     );
 }
 
-function renderAbcSummary(products) {
-    const container = byId("analytics-abc-summary");
-    if (products.length && products.every((product) => product.abc_class === "N")) {
-        const empty = document.createElement("div");
-        empty.className = "visual-empty";
-        empty.textContent = "لا توجد حركات خروج كافية وسيتم تصنيف المنتجات تلقائيا بعد تسجيل حركة فعلية";
-        container.replaceChildren(empty);
-        return;
-    }
-    const summaries = ["A", "B", "C"].map((abcClass) => {
-        const classProducts = products.filter((product) => product.abc_class === abcClass);
-        return {
-            abcClass,
-            productCount: classProducts.length,
-            available: classProducts.reduce(
-                (total, product) => total + Number(product.available || 0),
-                0,
-            ),
-            reorderCount: classProducts.filter((product) => product.reorder_now).length,
-        };
-    });
-    container.replaceChildren(
-        ...summaries.map((summary) => {
-            const card = document.createElement("div");
-            card.className = `abc-profile abc-${summary.abcClass.toLowerCase()}`;
-            const className = document.createElement("strong");
-            className.textContent = `فئة ${summary.abcClass}`;
-            const count = document.createElement("span");
-            count.textContent = `${number(summary.productCount)} منتج`;
-            const units = document.createElement("small");
-            units.textContent = `${number(summary.available)} قطعة متاحة`;
-            const alert = document.createElement("em");
-            alert.textContent = summary.reorderCount
-                ? `${number(summary.reorderCount)} تنبيه اعادة طلب`
-                : "مستوى المخزون جيد";
-            card.append(className, count, units, alert);
-            return card;
-        }),
-    );
-}
-
 function renderAnalytics(data) {
     const analytics = data.analytics || {};
     const intelligence = analytics.intelligence || {};
@@ -555,7 +516,6 @@ function renderAnalytics(data) {
 
     renderRecommendations(intelligence.recommendations || []);
     renderLocationMap(analytics.locations || []);
-    renderAbcSummary(analytics.products || []);
 
     const locationsBody = byId("analytics-locations-body");
     const locations = analytics.locations || [];
@@ -660,15 +620,20 @@ function renderDashboard(data) {
 function renderProducts() {
     const tbody = byId("products-table-body");
     if (!state.products.length) {
-        emptyTable(tbody, 10, "اضف اول منتج لبدء انشاء ملصقات الصناديق");
+        emptyTable(tbody, 11, "اضف اول منتج لبدء انشاء ملصقات الصناديق");
         return;
     }
     const analyticsBySku = new Map(
         (state.dashboard?.analytics?.products || []).map((item) => [item.sku, item]),
     );
     tbody.replaceChildren(
-        ...state.products.map((product) =>
-            tableRow([
+        ...state.products.map((product) => {
+            const editButton = document.createElement("button");
+            editButton.type = "button";
+            editButton.className = "button button-secondary button-small";
+            editButton.textContent = "تعديل السعر";
+            editButton.addEventListener("click", () => startProductEdit(product.sku));
+            return tableRow([
                 product.sku,
                 product.name,
                 number(product.units_per_box || 1),
@@ -682,9 +647,42 @@ function renderProducts() {
                 number(product.on_hand),
                 abcBadge(analyticsBySku.get(product.sku)?.abc_class || product.abc_class),
                 product.fixed_location_id || "غير محدد",
-            ]),
-        ),
+                editButton,
+            ]);
+        }),
     );
+}
+
+function startProductEdit(sku) {
+    const product = state.products.find((item) => item.sku === sku);
+    if (!product) return;
+    byId("product-sku").value = product.sku;
+    byId("product-sku").readOnly = true;
+    byId("product-name").value = product.name || "";
+    byId("product-units-per-box").value = Number(product.units_per_box || 1);
+    byId("product-purchase-price-per-box").value = Number(product.purchase_price_per_box || 0);
+    byId("product-selling-price-per-box").value = Number(product.selling_price_per_box || 0);
+    byId("product-safety-stock").value = Number(product.safety_stock || 0);
+    byId("product-lead-time").value = Number(product.lead_time_days || 7);
+    byId("product-fixed-location").value = product.fixed_location_id || "";
+    byId("save-product-button").textContent = "حفظ التعديلات";
+    byId("cancel-product-edit").classList.remove("hidden");
+    updateProductPricePreview();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function clearProductEdit() {
+    const form = byId("product-form");
+    form.reset();
+    byId("product-sku").readOnly = false;
+    byId("product-units-per-box").value = "1";
+    byId("product-safety-stock").value = "2";
+    byId("product-lead-time").value = "7";
+    byId("product-purchase-price-per-box").value = "0";
+    byId("product-selling-price-per-box").value = "0";
+    byId("save-product-button").textContent = "حفظ المنتج";
+    byId("cancel-product-edit").classList.add("hidden");
+    updateProductPricePreview();
 }
 
 function locationAddress(location) {
@@ -1226,13 +1224,7 @@ async function saveProduct(event) {
         resultBox.textContent = `تم حفظ ${response.product.name} ويمكنك الآن انشاء ملصقات الصناديق`;
         resultBox.classList.remove("hidden");
         const savedSku = response.product.sku;
-        form.reset();
-        byId("product-units-per-box").value = "1";
-        byId("product-safety-stock").value = "2";
-        byId("product-lead-time").value = "7";
-        byId("product-purchase-price-per-box").value = "0";
-        byId("product-selling-price-per-box").value = "0";
-        updateProductPricePreview();
+        clearProductEdit();
         await loadAll();
         byId("qr-batch-product").value = savedSku;
         updateQrSummary();
@@ -1492,6 +1484,7 @@ function registerEvents() {
     byId("start-scanner").addEventListener("click", startScanner);
     byId("stop-scanner").addEventListener("click", stopScanner);
     byId("product-form").addEventListener("submit", saveProduct);
+    byId("cancel-product-edit").addEventListener("click", clearProductEdit);
     byId("qr-batch-form").addEventListener("submit", generateQrBatch);
     byId("qr-batch-product").addEventListener("change", updateQrSummary);
     byId("qr-batch-count").addEventListener("input", updateQrSummary);

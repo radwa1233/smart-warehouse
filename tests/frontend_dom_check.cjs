@@ -8,6 +8,7 @@ const { JSDOM } = require("jsdom");
 const projectRoot = path.resolve(__dirname, "..");
 const html = fs.readFileSync(path.join(projectRoot, "dashboard", "index.html"), "utf8");
 const script = fs.readFileSync(path.join(projectRoot, "dashboard", "app.js"), "utf8");
+const i18nScript = fs.readFileSync(path.join(projectRoot, "dashboard", "i18n.js"), "utf8");
 
 const settings = {
     warehouse_id: "WH-01",
@@ -294,6 +295,7 @@ async function run() {
         return jsonResponse(payload);
     };
 
+    window.eval(i18nScript);
     window.eval(script);
     window.document.dispatchEvent(new window.Event("DOMContentLoaded"));
     await waitForUi();
@@ -345,6 +347,21 @@ async function run() {
     assert.equal(window.document.querySelector("#qr-batch-count").value, "100");
     assert.equal(window.document.querySelector("[data-access-key]"), null);
     assert.equal(/[\u0600-\u06ff]/.test(window.document.body.textContent), true);
+    assert.equal(window.document.querySelector("#analytics-abc-summary"), null);
+    assert.equal(window.document.querySelectorAll(".language-selector").length, 2);
+
+    const languageSelector = window.document.querySelector(".language-selector");
+    languageSelector.value = "en";
+    languageSelector.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await waitForUi();
+    assert.equal(window.document.documentElement.lang, "en");
+    assert.equal(window.document.documentElement.dir, "ltr");
+    assert.match(window.document.querySelector(".main-nav").textContent, /Home/);
+    languageSelector.value = "ar";
+    languageSelector.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await waitForUi();
+    assert.equal(window.document.documentElement.lang, "ar");
+    assert.equal(window.document.documentElement.dir, "rtl");
 
     window.document.querySelector('[data-operation="IN"]').click();
     assert.ok(window.document.querySelector("#view-operations").classList.contains("active"));
@@ -382,6 +399,19 @@ async function run() {
     );
     assert.match(window.document.querySelector("#settings-result").textContent, /تم حفظ اعدادات المخزن/);
     assert.match(window.document.querySelector("#warehouse-summary").textContent, /Updated Warehouse/);
+
+    window.document.querySelector('[data-view="products"]').click();
+    await waitForUi();
+    window.document.querySelector("#products-table-body button").click();
+    assert.equal(window.document.querySelector("#product-sku").readOnly, true);
+    assert.equal(window.document.querySelector("#product-sku").value, "ITEM-1");
+    window.document.querySelector("#product-selling-price-per-box").value = "175";
+    window.document.querySelector("#product-form").dispatchEvent(
+        new window.Event("submit", { bubbles: true, cancelable: true }),
+    );
+    await waitForUi(50);
+    const productSave = fetchCalls.findLast((call) => call.pathname === "/api/products" && call.method === "POST");
+    assert.equal(JSON.parse(productSave.body).selling_price_per_box, 175);
 
     window.document.querySelector('[data-view="users"]').click();
     await waitForUi();
