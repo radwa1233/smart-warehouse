@@ -67,6 +67,7 @@ def _paragraph(value, style):
 def build_warehouse_csv(dashboard: dict) -> bytes:
     analytics = dashboard.get("analytics", {})
     intelligence = analytics.get("intelligence", {})
+    financials = analytics.get("financials", {})
     settings = dashboard.get("settings", {})
     output = io.StringIO(newline="")
     writer = csv.writer(output)
@@ -96,6 +97,17 @@ def build_warehouse_csv(dashboard: dict) -> bytes:
     writer.writerow(["30-day turnover estimate", analytics.get("turnover_30d_estimate", 0)])
     writer.writerow(["Average travel rank", analytics.get("average_travel_rank", 0)])
     writer.writerow(["Receiving units", intelligence.get("receiving_units", 0)])
+    writer.writerow([])
+
+    writer.writerow(["FINANCIAL SUMMARY"])
+    writer.writerow(["Current stock purchase value", financials.get("stock_purchase_value", 0)])
+    writer.writerow(["Current stock expected sales", financials.get("stock_selling_value", 0)])
+    writer.writerow(["Current stock potential profit", financials.get("potential_stock_profit", 0)])
+    writer.writerow(["Potential margin %", financials.get("potential_margin_percent", 0)])
+    writer.writerow(["Recorded sales", financials.get("recorded_sales", 0)])
+    writer.writerow(["Recorded cost", financials.get("recorded_cost", 0)])
+    writer.writerow(["Recorded gross profit", financials.get("recorded_gross_profit", 0)])
+    writer.writerow(["Recorded margin %", financials.get("recorded_margin_percent", 0)])
     writer.writerow([])
 
     writer.writerow(["RECOMMENDATIONS"])
@@ -174,6 +186,10 @@ def build_warehouse_csv(dashboard: dict) -> bytes:
         [
             "SKU",
             "Product",
+            "Purchase price / box",
+            "Selling price / box",
+            "Profit / box",
+            "Margin %",
             "ABC",
             "Available",
             "Shipped 30d",
@@ -190,6 +206,10 @@ def build_warehouse_csv(dashboard: dict) -> bytes:
             [
                 item.get("sku", ""),
                 item.get("name", ""),
+                item.get("purchase_price_per_box", 0),
+                item.get("selling_price_per_box", 0),
+                item.get("profit_per_box", 0),
+                item.get("margin_percent", 0),
                 item.get("abc_class", ""),
                 item.get("available", 0),
                 item.get("shipped_30d", 0),

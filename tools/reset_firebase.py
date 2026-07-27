@@ -30,6 +30,7 @@ RESET_COLLECTIONS = (
     "container_labels",
     "locations",
     "movements",
+    "inventory_history",
     "products",
     "reallocation_tasks",
     "settings",

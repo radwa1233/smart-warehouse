@@ -30,6 +30,8 @@ const product = {
     name: "Test item",
     tracking_type: "CONTAINER",
     units_per_box: 12,
+    purchase_price_per_box: 100,
+    selling_price_per_box: 150,
     generated_label_count: 1,
     on_hand: 8,
     available: 8,
@@ -78,6 +80,14 @@ const responses = {
         },
         low_stock_alerts: [],
         analytics: {
+            financials: {
+                stock_purchase_value: 100,
+                stock_selling_value: 150,
+                potential_stock_profit: 50,
+                potential_margin_percent: 33.33,
+                recorded_gross_profit: 50,
+                recorded_margin_percent: 33.33,
+            },
             space: { used: 8, capacity: 100, utilization_pct: 8 },
             reorder_product_count: 0,
             turnover_30d_estimate: 0.5,
@@ -153,6 +163,9 @@ const responses = {
                 location_id: "LOC-A-1",
             },
         ],
+    },
+    "/api/inventory-history": {
+        inventory_history: [],
     },
     "/api/settings": settings,
     "/api/scan/resolve": {
@@ -286,8 +299,8 @@ async function run() {
     await waitForUi();
 
     assert.equal(errors.length, 0, errors.join("\n"));
-    assert.equal(window.document.documentElement.lang, "en");
-    assert.equal(window.document.documentElement.dir, "ltr");
+    assert.equal(window.document.documentElement.lang, "ar");
+    assert.equal(window.document.documentElement.dir, "rtl");
     assert.ok(!window.document.querySelector("#login-screen").classList.contains("hidden"));
     assert.ok(window.document.querySelector("#app-shell").classList.contains("hidden"));
 
@@ -310,20 +323,20 @@ async function run() {
     assert.equal(window.document.querySelectorAll(".login-support a").length, 2);
     assert.equal(window.document.querySelector(".equipment-integration"), null);
     assert.equal(window.document.body.textContent.includes("Equipment & robot integration"), false);
-    assert.equal(window.document.querySelector("#stat-on-hand").textContent, "8");
-    assert.equal(window.document.querySelector("#stat-boxes").textContent, "1");
+    assert.equal(window.document.querySelector("#stat-on-hand").textContent, "٨");
+    assert.equal(window.document.querySelector("#stat-boxes").textContent, "١");
     assert.match(window.document.querySelector("#warehouse-summary").textContent, /Test Warehouse/);
     assert.equal(window.document.querySelectorAll("#products-table-body tr").length, 1);
     assert.equal(window.document.querySelectorAll("#locations-table-body tr").length, 1);
-    assert.equal(window.document.querySelector("#analytics-space").textContent, "8%");
+    assert.equal(window.document.querySelector("#analytics-space").textContent, "٨%");
     assert.equal(
         window.document.querySelector("#analytics-space-detail").textContent,
-        "8 stored units ÷ 100 location capacity",
+        "٨ قطعة مخزنة من سعة ١٠٠ قطعة",
     );
-    assert.equal(window.document.querySelector("#analytics-placement-detail").textContent.includes("1 of 1"), true);
-    assert.equal(window.document.querySelector("#calculation-total-units").textContent, "8 units = 8 stored");
-    assert.equal(window.document.querySelector("#calculation-capacity").textContent, "8 ÷ 100 = 8%");
-    assert.equal(window.document.querySelector("#intelligence-score").textContent, "91");
+    assert.equal(window.document.querySelector("#analytics-placement-detail").textContent.includes("١ من ١"), true);
+    assert.equal(window.document.querySelector("#calculation-total-units").textContent, "٨ قطعة = ٨ مخزن");
+    assert.equal(window.document.querySelector("#calculation-capacity").textContent, "٨ ÷ ١٠٠ = ٨%");
+    assert.equal(window.document.querySelector("#intelligence-score").textContent, "٩١");
     assert.match(window.document.querySelector("#strategy-insight-title").textContent, /Movement-based/);
     assert.equal(window.document.querySelectorAll("#recommendations-list .recommendation-card").length, 1);
     assert.equal(window.document.querySelectorAll(".report-actions a").length, 2);
@@ -331,7 +344,7 @@ async function run() {
     assert.equal(window.document.querySelector("#qr-batch-product").value, "ITEM-1");
     assert.equal(window.document.querySelector("#qr-batch-count").value, "100");
     assert.equal(window.document.querySelector("[data-access-key]"), null);
-    assert.equal(/[\u0600-\u06ff]/.test(window.document.body.textContent), false);
+    assert.equal(/[\u0600-\u06ff]/.test(window.document.body.textContent), true);
 
     window.document.querySelector('[data-operation="IN"]').click();
     assert.ok(window.document.querySelector("#view-operations").classList.contains("active"));
@@ -341,7 +354,7 @@ async function run() {
     );
     await waitForUi();
     assert.equal(window.document.querySelector("#scan-box-id").textContent, "ITEM-1-SN000001");
-    assert.equal(window.document.querySelector("#scan-quantity").textContent, "12 units");
+    assert.equal(window.document.querySelector("#scan-quantity").textContent, "١٢ قطعة");
     assert.ok(!window.document.querySelector("#operation-details").classList.contains("hidden"));
 
     window.document.querySelector("#confirm-operation").click();
@@ -367,7 +380,7 @@ async function run() {
     assert.ok(
         fetchCalls.some((call) => call.pathname === "/api/settings" && call.method === "POST"),
     );
-    assert.match(window.document.querySelector("#settings-result").textContent, /settings saved/i);
+    assert.match(window.document.querySelector("#settings-result").textContent, /تم حفظ اعدادات المخزن/);
     assert.match(window.document.querySelector("#warehouse-summary").textContent, /Updated Warehouse/);
 
     window.document.querySelector('[data-view="users"]').click();
@@ -380,7 +393,7 @@ async function run() {
         new window.Event("submit", { bubbles: true, cancelable: true }),
     );
     await waitForUi(50);
-    assert.match(window.document.querySelector("#user-result").textContent, /operator2 was created/);
+    assert.match(window.document.querySelector("#user-result").textContent, /operator2/);
     assert.equal(window.document.querySelectorAll("#users-table-body tr").length, 3);
 
     window.document.querySelector("#logout-button").click();
@@ -391,7 +404,7 @@ async function run() {
         new window.Event("submit", { bubbles: true, cancelable: true }),
     );
     await waitForUi(60);
-    assert.equal(window.document.querySelector("#current-role").textContent, "Operator");
+    assert.equal(window.document.querySelector("#current-role").textContent, "عامل");
     assert.equal(window.document.querySelectorAll(".nav-item.admin-only.hidden").length, 3);
 
     const ids = [...window.document.querySelectorAll("[id]")].map((element) => element.id);

@@ -35,18 +35,18 @@ def _display_location_for_layout(location: dict, layout_type: str) -> str:
     level = str(location.get("level", "")).strip()
     bin_id = str(location.get("bin", "")).strip()
     if layout_type == "ZONE_ONLY":
-        return f"Zone {zone}" if zone else location.get("name", location["location_id"])
+        return f"منطقة {zone}" if zone else location.get("name", location["location_id"])
     if layout_type == "FLOOR_STORAGE":
-        return f"Floor zone {zone}" if zone else location.get("name", location["location_id"])
+        return f"منطقة ارضية {zone}" if zone else location.get("name", location["location_id"])
     parts = []
     if aisle:
-        parts.append(f"Aisle {aisle}")
+        parts.append(f"ممر {aisle}")
     if rack:
-        parts.append(f"Rack {rack}")
+        parts.append(f"رف {rack}")
     if layout_type == "AISLE_RACK_LEVEL_BIN" and level:
-        parts.append(f"Level {level}")
+        parts.append(f"مستوى {level}")
     if bin_id:
-        parts.append(f"Bin {bin_id}")
+        parts.append(f"خانة {bin_id}")
     return " / ".join(parts) or location.get("name", location["location_id"])
 
 
@@ -160,11 +160,11 @@ def _build_warehouse_intelligence(
                 "to_location_id": target.get("location_id", "") if target else "",
                 "to_location": target.get("display_name", "") if target else "",
                 "reason": {
-                    "FIXED_SLOTTING": "Move to the product's dedicated location.",
-                    "ABC_SLOTTING": "Align the product's ABC class with a closer compatible location.",
-                    "NEAREST_AVAILABLE": "Reduce handling distance by using the nearest eligible location.",
-                    "DYNAMIC_RANDOM": "Balance capacity by using the location with the most free space.",
-                }.get(strategy, "Align this box with the selected placement strategy."),
+                    "FIXED_SLOTTING": "انقل الصندوق الى المكان الثابت المخصص للمنتج.",
+                    "ABC_SLOTTING": "انقل المنتج الى مكان اقرب يناسب فئة ABC الخاصة به.",
+                    "NEAREST_AVAILABLE": "قلل مسافة الحركة باستخدام اقرب مكان مناسب.",
+                    "DYNAMIC_RANDOM": "وازن السعة باستخدام المكان الذي يحتوي اكبر مساحة فارغة.",
+                }.get(strategy, "انقل الصندوق ليتوافق مع طريقة التوزيع المختارة."),
             }
         )
 
@@ -269,14 +269,26 @@ def _build_warehouse_intelligence(
         + (inventory_score * 0.20)
         + (setup_score * 0.20)
     )
-    if overall_score >= 90:
-        grade = "Excellent"
+    has_operational_data = bool(
+        products
+        or active_stock
+        or receiving_units
+        or any(
+            float(item.get("quantity", 0) or 0) > 0
+            for item in units
+        )
+    )
+    if not has_operational_data:
+        overall_score = 0
+        grade = "لا توجد بيانات"
+    elif overall_score >= 90:
+        grade = "ممتاز"
     elif overall_score >= 75:
-        grade = "Good"
+        grade = "جيد"
     elif overall_score >= 60:
-        grade = "Needs attention"
+        grade = "يحتاج متابعة"
     else:
-        grade = "Critical"
+        grade = "حرج"
 
     recommendations = []
 
@@ -301,117 +313,126 @@ def _build_warehouse_intelligence(
             }
         )
 
+    if not has_operational_data:
+        add_recommendation(
+            "LOW",
+            "البداية",
+            "ابدأ باضافة اول منتج",
+            "المخزن فارغ لذلك لا توجد حركة كافية لحساب تقييم حقيقي.",
+            "اضف المنتج وحدد عدد القطع وسعر شراء وبيع الصندوق ثم انشئ QR وسجل اول دخول.",
+            "بعد اولى الحركات سيظهر تقييم فعلي للمخزون والسعة والربح.",
+        )
     if not storage_locations:
         add_recommendation(
             "HIGH",
-            "Setup",
-            "Create storage locations",
-            "The system has nowhere to place incoming boxes automatically.",
-            "Add real storage locations with capacity and distance ranks in Warehouse Settings.",
-            "Enables automatic placement and capacity planning.",
+            "الاعداد",
+            "اضف اماكن التخزين",
+            "لا يوجد مكان يمكن للنظام تسكين الصناديق الجديدة فيه تلقائيا.",
+            "اضف اماكن التخزين الحقيقية وحدد السعة وترتيب المسافة في اعدادات المخزن.",
+            "يشغل التسكين التلقائي وتخطيط السعة.",
         )
     if invalid_layout_locations:
         add_recommendation(
             "HIGH",
-            "Layout",
-            "Complete the new location addresses",
-            f"{len(invalid_layout_locations)} location(s) do not contain all fields required by the selected layout.",
-            f"Update: {', '.join(invalid_layout_locations[:5])}.",
-            "Makes the location map match the current warehouse structure.",
+            "شكل التخزين",
+            "اكمل عناوين اماكن التخزين",
+            f"{len(invalid_layout_locations)} مكان لا يحتوي كل البيانات المطلوبة للشكل المختار.",
+            f"حدث هذه الاماكن: {', '.join(invalid_layout_locations[:5])}.",
+            "يجعل خريطة الاماكن مطابقة لشكل المخزن الحالي.",
             len(invalid_layout_locations),
         )
     if strategy == "FIXED_SLOTTING" and fixed_missing:
         add_recommendation(
             "HIGH",
-            "Placement",
-            "Assign dedicated product locations",
-            f"{len(fixed_missing)} product(s) have no fixed location, so new boxes will remain in Receiving.",
-            "Open Products & QR and select a fixed storage location for every product.",
-            "Prevents receiving delays and wrong-location storage.",
+            "التسكين",
+            "حدد مكانا ثابتا لكل منتج",
+            f"{len(fixed_missing)} منتج بدون مكان ثابت لذلك ستبقى صناديقه الجديدة في منطقة الاستلام.",
+            "افتح المنتجات و QR واختر مكان التخزين الثابت لكل منتج.",
+            "يمنع تأخير الاستلام والتخزين في مكان خاطئ.",
             len(fixed_missing),
         )
     if fixed_full:
         add_recommendation(
             "HIGH",
-            "Capacity",
-            "Expand full fixed locations",
-            f"{len(fixed_full)} dedicated product location(s) have no free unit capacity.",
-            "Increase capacity or assign a larger dedicated location before the next delivery.",
-            "Prevents incoming boxes from being held in Receiving.",
+            "السعة",
+            "وسع الاماكن الثابتة الممتلئة",
+            f"{len(fixed_full)} مكان ثابت مخصص للمنتجات لا يحتوي سعة فارغة.",
+            "زد السعة او اختر مكانا ثابتا اكبر قبل التوريد القادم.",
+            "يمنع بقاء الصناديق الجديدة في منطقة الاستلام.",
             len(fixed_full),
         )
     if relocation_plan:
         strategy_action = {
-            "DYNAMIC_RANDOM": "Move the listed boxes toward locations with more free capacity.",
-            "NEAREST_AVAILABLE": "Move the listed boxes to the nearest eligible locations.",
-            "ABC_SLOTTING": "Move fast-moving products to closer ABC-compatible locations.",
-            "FIXED_SLOTTING": "Move each listed box to its product's dedicated location.",
-        }.get(strategy, "Follow the proposed relocation list.")
+            "DYNAMIC_RANDOM": "انقل الصناديق الموضحة الى اماكن بها سعة فارغة اكبر.",
+            "NEAREST_AVAILABLE": "انقل الصناديق الموضحة الى اقرب اماكن مناسبة.",
+            "ABC_SLOTTING": "انقل المنتجات الاسرع حركة الى اماكن اقرب تناسب فئة ABC.",
+            "FIXED_SLOTTING": "انقل كل صندوق موضح الى المكان الثابت لمنتجه.",
+        }.get(strategy, "نفذ قائمة النقل المقترحة.")
         add_recommendation(
             "HIGH" if placement_compliance < 60 else "MEDIUM",
-            "Optimization",
-            "Realign existing boxes with the selected strategy",
-            f"{len(relocation_plan)} existing box(es) do not match the current placement method.",
+            "التحسين",
+            "اعد ترتيب الصناديق حسب الطريقة المختارة",
+            f"{len(relocation_plan)} صندوق لا يطابق طريقة التسكين الحالية.",
             strategy_action,
-            f"Raises placement compliance from {placement_compliance}% toward 100%.",
+            f"يرفع مطابقة التسكين من {placement_compliance}% باتجاه 100%.",
             len(relocation_plan),
         )
     if critical_locations:
         add_recommendation(
             "HIGH",
-            "Capacity",
-            "Relieve critical storage locations",
-            f"{len(critical_locations)} location(s) are at least 95% full.",
-            "Move stock to low-utilization locations and reserve at least 15% free capacity for incoming boxes.",
-            "Reduces overflow risk and receiving bottlenecks.",
+            "السعة",
+            "خفف الضغط عن الاماكن الممتلئة",
+            f"{len(critical_locations)} مكان ممتلئ بنسبة 95% او اكثر.",
+            "انقل جزءا من المخزون الى اماكن اقل استخداما واترك 15% على الاقل للاستلام الجديد.",
+            "يقلل خطر الامتلاء وتعطل الاستلام.",
             len(critical_locations),
         )
     elif crowded_locations:
         add_recommendation(
             "MEDIUM",
-            "Capacity",
-            "Protect free receiving capacity",
-            f"{len(crowded_locations)} location(s) are above 85% utilization.",
-            "Balance stock into empty or lightly used locations before the next inbound batch.",
-            "Keeps putaway automatic during busy periods.",
+            "السعة",
+            "حافظ على سعة فارغة للاستلام",
+            f"{len(crowded_locations)} مكان مستخدم بنسبة اكثر من 85%.",
+            "وزع المخزون على اماكن فارغة او قليلة الاستخدام قبل التوريد القادم.",
+            "يحافظ على عمل التسكين التلقائي وقت الضغط.",
             len(crowded_locations),
         )
     if receiving_units > 0:
         add_recommendation(
             "HIGH",
-            "Operations",
-            "Clear the Receiving backlog",
-            f"{clean_quantity(receiving_units)} unit(s) are waiting outside normal storage.",
-            "Resolve missing assignments or capacity issues, then put the waiting boxes away.",
-            "Restores accurate availability and frees the receiving area.",
+            "العمليات",
+            "افرغ منطقة الاستلام",
+            f"{clean_quantity(receiving_units)} قطعة تنتظر خارج اماكن التخزين العادية.",
+            "حل مشكلة المكان او السعة ثم سكن الصناديق المنتظرة.",
+            "يعيد دقة الرصيد المتاح ويفرغ منطقة الاستلام.",
         )
     if reorder_products:
         add_recommendation(
             "HIGH" if len(reorder_products) >= 3 else "MEDIUM",
-            "Inventory",
-            "Review purchase orders",
-            f"{len(reorder_products)} product(s) are at or below their calculated reorder point.",
-            "Prioritize Class A products, then confirm lead times and create purchase orders.",
-            "Reduces stockout risk using actual outbound demand.",
+            "المخزون",
+            "راجع طلبات الشراء",
+            f"{len(reorder_products)} منتج وصل الى نقطة اعادة الطلب او اقل منها.",
+            "ابدأ بمنتجات فئة A ثم راجع مدة التوريد وانشئ طلبات الشراء.",
+            "يقلل احتمال نفاد المخزون بناء على الخروج الفعلي.",
             len(reorder_products),
         )
     if distance_not_configured:
         add_recommendation(
             "MEDIUM",
-            "Travel",
-            "Differentiate location distance ranks",
-            "All locations have the same distance rank, so Nearest available cannot optimize travel.",
-            "Set rank 1 for the closest location, then increase ranks as travel distance grows.",
-            "Allows the system to choose genuinely shorter routes.",
+            "المسافة",
+            "فرق ترتيب المسافة بين الاماكن",
+            "كل الاماكن لها نفس ترتيب المسافة لذلك لا يمكن اختيار الاقرب فعليا.",
+            "اجعل الرقم 1 لاقرب مكان ثم زد الرقم كلما بعد المكان.",
+            "يسمح للنظام باختيار مسارات اقصر فعلا.",
         )
     if strategy == "ABC_SLOTTING" and missing_abc_coverage:
         add_recommendation(
             "HIGH",
             "ABC",
-            "Complete ABC location coverage",
-            f"No active storage location accepts class(es): {', '.join(missing_abc_coverage)}.",
-            "Update location ABC rules so A, B, and C products each have at least one eligible area.",
-            "Prevents fallback placement that weakens ABC optimization.",
+            "اكمل تغطية اماكن ABC",
+            f"لا يوجد مكان نشط يقبل الفئات: {', '.join(missing_abc_coverage)}.",
+            "حدث قواعد الاماكن حتى يكون لكل فئة A و B و C مكان واحد مناسب على الاقل.",
+            "يمنع التسكين البديل الذي يضعف تحسين ABC.",
             len(missing_abc_coverage),
         )
     if (
@@ -421,21 +442,21 @@ def _build_warehouse_intelligence(
     ):
         add_recommendation(
             "LOW",
-            "Space",
-            "Consolidate lightly used storage",
-            f"{len(empty_locations)} locations are empty while warehouse utilization is only {utilization}%.",
-            "Consolidate slow-moving stock into fewer areas and keep unused areas available for peaks.",
-            "Simplifies counting and reduces unnecessary travel.",
+            "المساحة",
+            "اجمع المخزون قليل الحركة",
+            f"{len(empty_locations)} مكان فارغ بينما استخدام المخزن {utilization}% فقط.",
+            "اجمع المنتجات البطيئة في اماكن اقل واترك الباقي لفترات الضغط.",
+            "يسهل الجرد ويقلل الحركة غير الضرورية.",
             len(empty_locations),
         )
     if not recommendations:
         add_recommendation(
             "LOW",
-            "Control",
-            "Maintain the current warehouse setup",
-            "No critical placement, capacity, or replenishment issue was detected.",
-            "Review this dashboard after every major inbound batch or settings change.",
-            "Keeps performance stable as activity grows.",
+            "المتابعة",
+            "حافظ على اعداد المخزن الحالي",
+            "لم تظهر مشكلة حرجة في التسكين او السعة او اعادة الطلب.",
+            "راجع هذه الشاشة بعد كل توريد كبير او تغيير في الاعدادات.",
+            "يحافظ على استقرار الاداء مع زيادة الحركة.",
         )
 
     recommendations.sort(
@@ -445,32 +466,33 @@ def _build_warehouse_intelligence(
         )
     )
     strategy_titles = {
-        "DYNAMIC_RANDOM": "Capacity balancing is active",
-        "NEAREST_AVAILABLE": "Travel reduction is active",
-        "ABC_SLOTTING": "Movement-based slotting is active",
-        "FIXED_SLOTTING": "Dedicated product placement is active",
+        "DYNAMIC_RANDOM": "موازنة السعة تعمل حاليا",
+        "NEAREST_AVAILABLE": "تقليل مسافة الحركة يعمل حاليا",
+        "ABC_SLOTTING": "التسكين حسب حركة المنتج يعمل حاليا",
+        "FIXED_SLOTTING": "المكان الثابت لكل منتج يعمل حاليا",
     }
     strategy_descriptions = {
         "DYNAMIC_RANDOM": (
-            "New boxes are directed to the eligible location with the most free capacity. "
-            f"{len(relocation_plan)} existing box(es) would be placed differently under this rule."
+            "الصناديق الجديدة تذهب الى المكان المناسب صاحب اكبر سعة فارغة "
+            f"وهناك {len(relocation_plan)} صندوق حالي يحتاج مكانا مختلفا حسب هذه القاعدة"
         ),
         "NEAREST_AVAILABLE": (
-            "New boxes are directed to the lowest distance rank with enough capacity. "
-            f"Current placement compliance is {placement_compliance}%."
+            "الصناديق الجديدة تذهب الى اقرب مكان لديه سعة كافية "
+            f"ونسبة مطابقة التسكين الحالية {placement_compliance}%"
         ),
         "ABC_SLOTTING": (
-            "Outbound movement determines A, B, and C classes, then faster products are kept closer. "
-            f"{len(relocation_plan)} existing box(es) need ABC realignment."
+            "حركة الخروج تحدد فئات A و B و C ثم توضع المنتجات الاسرع في اماكن اقرب "
+            f"وهناك {len(relocation_plan)} صندوق يحتاج اعادة ترتيب"
         ),
         "FIXED_SLOTTING": (
-            "Every product uses only its assigned dedicated location. "
-            f"{len(fixed_missing)} product(s) still need an assignment."
+            "كل منتج يستخدم المكان الثابت المخصص له فقط "
+            f"وما زال هناك {len(fixed_missing)} منتج يحتاج تحديد مكان"
         ),
     }
     return {
         "score": overall_score,
         "grade": grade,
+        "has_operational_data": has_operational_data,
         "subscores": {
             "space": space_score,
             "placement": placement_compliance,
@@ -487,16 +509,15 @@ def _build_warehouse_intelligence(
         "receiving_units": clean_quantity(receiving_units),
         "strategy_title": strategy_titles.get(
             strategy,
-            "Warehouse placement analysis",
+            "تحليل تسكين المخزن",
         ),
         "strategy_description": strategy_descriptions.get(
             strategy,
-            "The analysis uses the currently selected placement method.",
+            "التحليل يستخدم طريقة التوزيع المختارة حاليا.",
         ),
         "settings_impact_message": (
-            "The analysis was recalculated for the current settings. Existing boxes stay in their "
-            "physical locations until a person or connected machine completes the proposed moves; "
-            "all new Box In operations use the new method immediately."
+            "تم اعادة حساب التحليل حسب الاعدادات الحالية والصناديق الموجودة ستبقى في اماكنها "
+            "حتى ينقلها شخص او جهاز متصل بينما كل عمليات الدخول الجديدة ستستخدم الطريقة الجديدة فورا"
         ),
         "recommendations": recommendations[:10],
         "relocation_plan": relocation_plan[:100],
@@ -707,7 +728,7 @@ class WarehouseService:
                 display_operation_type="IN",
             )
             message = (
-                f"Box received and stored in {placement['location_id']}."
+                f"تم استلام الصندوق وتسكينه في {placement['location_id']}"
                 if placement["stored"]
                 else placement["message"]
             )
@@ -715,7 +736,7 @@ class WarehouseService:
             reason = str(payload.get("reason", "")).strip()
             if not reason:
                 raise DomainError(
-                    "Enter the reason for this retrieval.",
+                    "اكتب سبب المرتجع.",
                     code="RETURN_REASON_REQUIRED",
                     status_code=400,
                 )
@@ -728,7 +749,7 @@ class WarehouseService:
                 )
             if unit.get("status") != "SHIPPED":
                 raise DomainError(
-                    "Only a previously shipped box can be retrieved.",
+                    "يمكن تسجيل المرتجع لصندوق خرج من المخزن من قبل فقط.",
                     code="UNIT_NOT_SHIPPED",
                     status_code=409,
                 )
@@ -741,7 +762,13 @@ class WarehouseService:
                     "unit_id": unit_id,
                     "sku": unit["sku"],
                     "tracking_type": unit.get("tracking_type", "CONTAINER"),
-                    "quantity": int(product.get("units_per_box", 1) or 1),
+                    "quantity": int(
+                        unit.get(
+                            "units_per_box",
+                            product.get("units_per_box", 1),
+                        )
+                        or 1
+                    ),
                     "source": source,
                     "operator_id": operator_id,
                     "reason": reason,
@@ -756,7 +783,7 @@ class WarehouseService:
                 display_operation_type="RETRIEVE",
             )
             message = (
-                f"Box retrieved and stored in {placement['location_id']}."
+                f"تم تسجيل المرتجع وتسكينه في {placement['location_id']}"
                 if placement["stored"]
                 else placement["message"]
             )
@@ -787,7 +814,7 @@ class WarehouseService:
                 }
             )
             movements.append(movement["movement"])
-            message = "Box shipped and deducted from inventory."
+            message = "تم تسجيل خروج الصندوق وخصم كميته من المخزون."
         return {
             "status": "success",
             "operation_type": operation_type,
@@ -813,7 +840,7 @@ class WarehouseService:
                 "location_id": "",
                 "strategy": self.repository.get_config().get("allocation_strategy", ""),
                 "error_code": "STOCK_UNIT_NOT_FOUND",
-                "message": "The box could not be found after receipt.",
+                "message": "لم يتم العثور على الصندوق بعد الاستلام.",
             }
         try:
             suggestion = self.suggest_unit_location(unit_id)
@@ -826,16 +853,16 @@ class WarehouseService:
             }:
                 messages = {
                     "FIXED_LOCATION_REQUIRED": (
-                        "Box received into the receiving area. Assign a fixed location to this product."
+                        "تم الاستلام في منطقة الاستلام وحدد مكانا ثابتا لهذا المنتج."
                     ),
                     "FIXED_LOCATION_FULL": (
-                        "Box received into the receiving area. Its fixed location is full."
+                        "تم الاستلام في منطقة الاستلام لكن المكان الثابت ممتلئ."
                     ),
                     "INVALID_FIXED_LOCATION": (
-                        "Box received into the receiving area. Its fixed location is inactive or invalid."
+                        "تم الاستلام في منطقة الاستلام لكن المكان الثابت غير صالح او غير نشط."
                     ),
                     "NO_LOCATION_AVAILABLE": (
-                        "Box received into the receiving area. No storage location has enough free capacity."
+                        "تم الاستلام في منطقة الاستلام ولا يوجد مكان بسعة كافية حاليا."
                     ),
                 }
                 return {
@@ -1072,6 +1099,7 @@ class WarehouseService:
         units = self.repository.list_stock_units()
         locations = self.repository.list_locations()
         movements = self.repository.list_movements(200)
+        inventory_history = self.repository.list_inventory_history(500)
         pending_tasks = self.repository.list_reallocation_tasks("PENDING")
 
         on_hand = sum(float(item.get("on_hand", 0) or 0) for item in products)
@@ -1142,6 +1170,42 @@ class WarehouseService:
         classified_products = {
             item["sku"]: item for item in classify_products_abc(products)
         }
+        product_lookup = {item["sku"]: item for item in products}
+        stock_financials_by_sku: dict[str, dict[str, float]] = {}
+        for unit in units:
+            quantity = float(unit.get("quantity", 0) or 0)
+            if quantity <= 0 or unit.get("status") in {"SHIPPED", "EMPTY"}:
+                continue
+            sku = str(unit.get("sku", "")).strip().upper()
+            product = product_lookup.get(sku, {})
+            units_per_box = max(
+                1,
+                int(
+                    unit.get("units_per_box", product.get("units_per_box", 1))
+                    or 1
+                ),
+            )
+            box_count = quantity / units_per_box
+            purchase_per_box = float(
+                unit.get(
+                    "purchase_price_per_box",
+                    product.get("purchase_price_per_box", 0),
+                )
+                or 0
+            )
+            selling_per_box = float(
+                unit.get(
+                    "selling_price_per_box",
+                    product.get("selling_price_per_box", 0),
+                )
+                or 0
+            )
+            totals = stock_financials_by_sku.setdefault(
+                sku,
+                {"purchase_value": 0.0, "selling_value": 0.0},
+            )
+            totals["purchase_value"] += box_count * purchase_per_box
+            totals["selling_value"] += box_count * selling_per_box
         product_analytics = []
         for product in products:
             sku = product["sku"]
@@ -1154,6 +1218,19 @@ class WarehouseService:
             average_inventory_estimate = max(
                 1,
                 (on_hand_value + shipped_30d) / 2,
+            )
+            units_per_box = max(1, int(product.get("units_per_box", 1) or 1))
+            purchase_per_box = float(product.get("purchase_price_per_box", 0) or 0)
+            selling_per_box = float(product.get("selling_price_per_box", 0) or 0)
+            profit_per_box = selling_per_box - purchase_per_box
+            margin_percent = (
+                (profit_per_box / selling_per_box) * 100
+                if selling_per_box > 0
+                else 0
+            )
+            stock_financials = stock_financials_by_sku.get(
+                sku,
+                {"purchase_value": 0.0, "selling_value": 0.0},
             )
             product_analytics.append(
                 {
@@ -1176,6 +1253,27 @@ class WarehouseService:
                         2,
                     ),
                     "fixed_location_id": product.get("fixed_location_id", ""),
+                    "units_per_box": units_per_box,
+                    "purchase_price_per_box": clean_quantity(purchase_per_box),
+                    "selling_price_per_box": clean_quantity(selling_per_box),
+                    "purchase_price_per_unit": clean_quantity(
+                        purchase_per_box / units_per_box
+                    ),
+                    "selling_price_per_unit": clean_quantity(
+                        selling_per_box / units_per_box
+                    ),
+                    "profit_per_box": clean_quantity(profit_per_box),
+                    "margin_percent": round(margin_percent, 2),
+                    "stock_purchase_value": clean_quantity(
+                        stock_financials["purchase_value"]
+                    ),
+                    "stock_selling_value": clean_quantity(
+                        stock_financials["selling_value"]
+                    ),
+                    "potential_stock_profit": clean_quantity(
+                        stock_financials["selling_value"]
+                        - stock_financials["purchase_value"]
+                    ),
                 }
             )
         product_analytics.sort(
@@ -1279,6 +1377,35 @@ class WarehouseService:
 
         shipped_total_30d = sum(outbound_by_sku.values())
         average_inventory_total = max(1, (on_hand + shipped_total_30d) / 2)
+        stock_purchase_value = sum(
+            item["purchase_value"] for item in stock_financials_by_sku.values()
+        )
+        stock_selling_value = sum(
+            item["selling_value"] for item in stock_financials_by_sku.values()
+        )
+        potential_stock_profit = stock_selling_value - stock_purchase_value
+        potential_margin_percent = (
+            potential_stock_profit / stock_selling_value * 100
+            if stock_selling_value > 0
+            else 0
+        )
+        recorded_sales = sum(
+            float(item.get("sales_effect", 0) or 0)
+            for item in inventory_history
+        )
+        recorded_cost = sum(
+            float(item.get("cost_effect", 0) or 0)
+            for item in inventory_history
+        )
+        recorded_gross_profit = sum(
+            float(item.get("profit_effect", 0) or 0)
+            for item in inventory_history
+        )
+        recorded_margin_percent = (
+            recorded_gross_profit / recorded_sales * 100
+            if recorded_sales > 0
+            else 0
+        )
         missing_fixed_assignments = sum(
             1 for product in products if not product.get("fixed_location_id")
         )
@@ -1343,12 +1470,27 @@ class WarehouseService:
                     if config.get("allocation_strategy") == "FIXED_SLOTTING"
                     else 0
                 ),
+                "financials": {
+                    "currency": "EGP",
+                    "stock_purchase_value": clean_quantity(stock_purchase_value),
+                    "stock_selling_value": clean_quantity(stock_selling_value),
+                    "potential_stock_profit": clean_quantity(potential_stock_profit),
+                    "potential_margin_percent": round(
+                        potential_margin_percent,
+                        2,
+                    ),
+                    "recorded_sales": clean_quantity(recorded_sales),
+                    "recorded_cost": clean_quantity(recorded_cost),
+                    "recorded_gross_profit": clean_quantity(recorded_gross_profit),
+                    "recorded_margin_percent": round(recorded_margin_percent, 2),
+                },
                 "zones": zone_analytics,
                 "locations": location_analytics,
                 "products": product_analytics,
                 "intelligence": intelligence,
             },
             "recent_movements": movements,
+            "recent_inventory_history": inventory_history[:100],
             "pending_relocation_tasks": pending_tasks[:20],
             "generated_at": utc_now_iso(),
         }

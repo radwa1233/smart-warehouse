@@ -32,6 +32,16 @@ class WarehouseServiceTests(unittest.TestCase):
             }
         )
 
+    def test_empty_warehouse_does_not_show_a_misleading_health_score(self) -> None:
+        empty_service = WarehouseService(
+            InMemoryWarehouseRepository(),
+            QRCodec("another-test-secret-that-is-long"),
+        )
+        intelligence = empty_service.dashboard()["analytics"]["intelligence"]
+        self.assertFalse(intelligence["has_operational_data"])
+        self.assertEqual(intelligence["score"], 0)
+        self.assertEqual(intelligence["grade"], "لا توجد بيانات")
+
     def test_compact_firestore_product_schema_round_trip(self) -> None:
         product = self.repository.get_product("ITEM-103")
         product.update(
@@ -54,6 +64,8 @@ class WarehouseServiceTests(unittest.TestCase):
                 "sku",
                 "name",
                 "units_per_box",
+                "purchase_price_per_box",
+                "selling_price_per_box",
                 "safety_stock",
                 "lead_time_days",
                 "system_generated",
@@ -76,6 +88,7 @@ class WarehouseServiceTests(unittest.TestCase):
                 "products",
                 "stock_units",
                 "movements",
+                "inventory_history",
                 "locations",
                 "settings",
                 "container_labels",
@@ -227,6 +240,49 @@ class WarehouseServiceTests(unittest.TestCase):
         self.assertEqual(product["on_hand"], 10)
         self.assertEqual(product["available"], 0)
         self.assertEqual(self.repository.get_location("RECEIVING-01")["current_units"], 10)
+
+    def test_box_prices_are_snapshotted_and_history_is_financially_correct(self) -> None:
+        self.service.save_product(
+            {
+                "sku": "ITEM-103",
+                "name": "Test Item",
+                "tracking_type": "CONTAINER",
+                "units_per_box": 10,
+                "purchase_price_per_box": 100,
+                "selling_price_per_box": 150,
+            }
+        )
+        self.receive(quantity=10)
+        self.putaway(quantity=10)
+        self.service.save_product(
+            {
+                "sku": "ITEM-103",
+                "name": "Test Item",
+                "tracking_type": "CONTAINER",
+                "units_per_box": 10,
+                "purchase_price_per_box": 999,
+                "selling_price_per_box": 1200,
+            }
+        )
+        self.service.create_movement(
+            {
+                "event_id": "EVT-SHIP-PRICE",
+                "movement_type": "SHIP",
+                "unit_id": "BOX-0001",
+                "quantity": 10,
+            }
+        )
+
+        history = self.repository.list_inventory_history()
+        by_operation = {item["operation_type"]: item for item in history}
+        self.assertEqual(set(by_operation), {"IN", "OUT"})
+        self.assertEqual(by_operation["IN"]["purchase_price_per_box"], 100)
+        self.assertEqual(by_operation["OUT"]["purchase_price_per_box"], 100)
+        self.assertEqual(by_operation["OUT"]["selling_price_per_box"], 150)
+        self.assertEqual(by_operation["OUT"]["sales_effect"], 150)
+        self.assertEqual(by_operation["OUT"]["cost_effect"], 100)
+        self.assertEqual(by_operation["OUT"]["profit_effect"], 50)
+        self.assertEqual(len(history), 2)
 
     def test_same_event_is_idempotent(self) -> None:
         self.receive()
@@ -901,10 +957,10 @@ class WarehouseServiceTests(unittest.TestCase):
             }
         )
         before = self.service.dashboard()["analytics"]
-        self.assertIn("Level", before["locations"][0]["display_name"])
+        self.assertIn("مستوى", before["locations"][0]["display_name"])
         self.assertEqual(
             before["intelligence"]["strategy_title"],
-            "Movement-based slotting is active",
+            "التسكين حسب حركة المنتج يعمل حاليا",
         )
 
         self.service.change_settings(
@@ -914,10 +970,10 @@ class WarehouseServiceTests(unittest.TestCase):
             }
         )
         after = self.service.dashboard()["analytics"]
-        self.assertNotIn("Level", after["locations"][0]["display_name"])
+        self.assertNotIn("مستوى", after["locations"][0]["display_name"])
         self.assertEqual(
             after["intelligence"]["strategy_title"],
-            "Capacity balancing is active",
+            "موازنة السعة تعمل حاليا",
         )
         self.assertGreater(
             after["intelligence"]["relocation_candidate_count"],
@@ -925,7 +981,7 @@ class WarehouseServiceTests(unittest.TestCase):
         )
         self.assertTrue(
             any(
-                item["category"] == "Optimization"
+                item["category"] == "التحسين"
                 for item in after["intelligence"]["recommendations"]
             )
         )

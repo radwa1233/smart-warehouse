@@ -236,7 +236,7 @@ class WarehouseApiTests(unittest.TestCase):
         with self.client.get("/") as response:
             self.assertEqual(response.status_code, 200)
             self.assertIn(b"Smart Warehouse", response.data)
-            self.assertIn(b"Warehouse Settings", response.data)
+            self.assertIn("اعدادات المخزن".encode("utf-8"), response.data)
         for path in (
             "/dashboard/app.js",
             "/dashboard/styles.css",
@@ -253,6 +253,8 @@ class WarehouseApiTests(unittest.TestCase):
         self.assertIn("settings", dashboard)
         self.assertIn("stats", dashboard)
         self.assertIn("recent_movements", dashboard)
+        self.assertIn("financials", dashboard["analytics"])
+        self.assertIn("recent_inventory_history", dashboard)
 
     def test_firebase_health_fails_when_the_repository_read_fails(self) -> None:
         class FailingFirebaseRepository(InMemoryWarehouseRepository):
@@ -286,6 +288,12 @@ class WarehouseApiTests(unittest.TestCase):
         self.assertTrue(retry.get_json()["duplicate"])
         dashboard = self.client.get("/api/dashboard").get_json()
         self.assertEqual(dashboard["stats"]["on_hand"], 5)
+        history_response = self.client.get("/api/inventory-history")
+        self.assertEqual(history_response.status_code, 200)
+        history = history_response.get_json()["inventory_history"]
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]["operation_type"], "IN")
+        self.assertEqual(history[0]["balance_after"], 5)
 
     def test_qr_image_and_resolve_flow(self) -> None:
         self.create_product_and_receive()

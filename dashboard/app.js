@@ -5,6 +5,7 @@ const state = {
     products: [],
     locations: [],
     stockUnits: [],
+    inventoryHistory: [],
     users: [],
     settings: null,
     currentUser: null,
@@ -14,95 +15,97 @@ const state = {
     scanned: null,
     scanner: null,
     scannerBusy: false,
+    lastScanValue: "",
+    lastScanAt: 0,
     refreshInFlight: false,
 };
 
 const operations = {
     IN: {
-        title: "Box In",
-        help: "Scan a new box QR. The product, fixed quantity, and storage location are handled automatically.",
+        title: "دخول صندوق",
+        help: "امسح QR الصندوق وسيتم تسجيل المنتج والكمية واختيار المكان تلقائيا",
         icon: "↓",
         className: "operation-in",
         confirm: "",
     },
     OUT: {
-        title: "Box Out",
-        help: "Scan a box currently in the warehouse. Its full quantity will be shipped.",
+        title: "خروج صندوق",
+        help: "امسح صندوقا موجودا داخل المخزن وسيتم خصم كميته كاملة تلقائيا",
         icon: "↑",
         className: "operation-out",
         confirm: "",
     },
     RETURN: {
-        title: "Retrieve Box",
-        help: "Scan a previously shipped box, record why it returned, then add it back to stock.",
+        title: "مرتجع",
+        help: "امسح صندوقا خرج من قبل واكتب سبب رجوعه ثم سجله كمرتجع",
         icon: "↶",
         className: "operation-return",
-        confirm: "Confirm Retrieve",
+        confirm: "تسجيل المرتجع",
     },
 };
 
 const movementLabels = {
-    IN: "Box In",
-    OUT: "Box Out",
-    RETRIEVE: "Retrieve",
-    RECEIVE: "Box In",
-    SHIP: "Box Out",
-    RETURN: "Retrieve",
+    IN: "دخول",
+    OUT: "خروج",
+    RETRIEVE: "مرتجع",
+    RECEIVE: "دخول",
+    SHIP: "خروج",
+    RETURN: "مرتجع",
 };
 
 const layoutLabels = {
-    ZONE_ONLY: "Zones only",
-    AISLE_RACK_BIN: "Aisle / rack / bin",
-    AISLE_RACK_LEVEL_BIN: "Multi-level racking",
-    FLOOR_STORAGE: "Floor storage",
+    ZONE_ONLY: "مناطق فقط",
+    AISLE_RACK_BIN: "ممر ورف وخانة",
+    AISLE_RACK_LEVEL_BIN: "ارفف متعددة المستويات",
+    FLOOR_STORAGE: "تخزين ارضي",
 };
 
 const strategyLabels = {
-    DYNAMIC_RANDOM: "Automatic and flexible",
-    NEAREST_AVAILABLE: "Nearest available",
-    ABC_SLOTTING: "Movement-based ABC",
-    FIXED_SLOTTING: "Fixed product locations",
+    DYNAMIC_RANDOM: "تلقائي ومرن",
+    NEAREST_AVAILABLE: "اقرب مكان متاح",
+    ABC_SLOTTING: "ABC حسب حركة المنتج",
+    FIXED_SLOTTING: "مكان ثابت لكل منتج",
 };
 
 const statusLabels = {
-    GENERATED: "Label ready — not received yet",
-    RECEIVED: "Received",
-    AVAILABLE: "In stock",
-    PICKED: "Ready to ship",
-    SHIPPED: "Outside warehouse",
-    QUARANTINE: "Under review",
-    EMPTY: "Empty",
+    GENERATED: "الكود جاهز ولم يدخل بعد",
+    RECEIVED: "في منطقة الاستلام",
+    AVAILABLE: "متاح في المخزون",
+    PICKED: "جاهز للخروج",
+    SHIPPED: "خارج المخزن",
+    QUARANTINE: "مرتجع تحت المراجعة",
+    EMPTY: "فارغ",
 };
 
 const errorMessages = {
-    UNAUTHORIZED: "Your local dashboard session expired. Refresh the page and try again.",
-    UNTRUSTED_DEVICE: "Refresh the dashboard page before signing in.",
-    UNAUTHENTICATED: "Your login session expired. Sign in again.",
-    INVALID_CREDENTIALS: "Incorrect username or password.",
-    TOO_MANY_LOGIN_ATTEMPTS: "Too many failed attempts. Try again in a few minutes.",
-    FORBIDDEN: "You do not have permission to perform this action.",
-    USER_ALREADY_EXISTS: "A user with this username already exists.",
-    INVALID_USERNAME: "Use 3–32 lowercase letters, numbers, dots, underscores, or hyphens.",
-    INVALID_PASSWORD: "The password must contain at least 8 characters.",
-    INVALID_ROLE: "Choose Administrator or Operator.",
-    QR_ENTITY_NOT_FOUND: "No box was found with this QR or box ID.",
-    INVALID_QR_SIGNATURE: "This QR code is invalid or has been changed.",
-    STOCK_UNIT_NOT_FOUND: "This box is not currently available for this operation.",
-    STOCK_UNIT_ALREADY_EXISTS: "This box is already inside the warehouse.",
-    UNIT_NOT_SHIPPABLE: "This box is not ready for Box Out.",
-    UNIT_ALREADY_OUT: "This box is already outside the warehouse.",
-    UNIT_NOT_SHIPPED: "Only a previously shipped box can be retrieved.",
-    CONTAINER_QUANTITY_MISMATCH: "The box quantity does not match the product's fixed units per box.",
-    NO_LOCATION_AVAILABLE: "No storage location has enough free capacity for this box.",
-    INVALID_FIXED_LOCATION: "Choose an active storage location for this product.",
-    FIXED_LOCATION_REQUIRED: "Assign a fixed storage location to this product first.",
-    FIXED_LOCATION_FULL: "This product's fixed storage location is full.",
-    LOCATION_CAPACITY_BELOW_USAGE: "The new capacity is lower than the quantity already stored in this location.",
-    LOCATIONS_INCOMPATIBLE_WITH_LAYOUT: "Some current locations do not match the selected location structure.",
-    PRODUCT_NOT_FOUND: "Add this product before generating box labels.",
-    PRODUCT_NOT_CONTAINER_TRACKED: "QR batches can only be generated for box-tracked products.",
-    NUMBER_OUT_OF_RANGE: "The entered number is outside the allowed range.",
-    RETURN_REASON_REQUIRED: "Enter the reason for this retrieval.",
+    UNAUTHORIZED: "انتهت الجلسة حدث الصفحة وحاول مرة اخرى",
+    UNTRUSTED_DEVICE: "حدث الصفحة قبل تسجيل الدخول",
+    UNAUTHENTICATED: "انتهت جلسة الدخول سجل الدخول مرة اخرى",
+    INVALID_CREDENTIALS: "اسم المستخدم او كلمة المرور غير صحيح",
+    TOO_MANY_LOGIN_ATTEMPTS: "محاولات كثيرة انتظر عدة دقائق ثم حاول مرة اخرى",
+    FORBIDDEN: "ليس لديك صلاحية لتنفيذ هذه العملية",
+    USER_ALREADY_EXISTS: "اسم المستخدم موجود بالفعل",
+    INVALID_USERNAME: "استخدم من 3 الى 32 حرفا صغيرا او رقما",
+    INVALID_PASSWORD: "كلمة المرور يجب الا تقل عن 8 حروف",
+    INVALID_ROLE: "اختر مدير او عامل",
+    QR_ENTITY_NOT_FOUND: "لم يتم العثور على صندوق بهذا الكود",
+    INVALID_QR_SIGNATURE: "كود QR غير صحيح او تم تغييره",
+    STOCK_UNIT_NOT_FOUND: "الصندوق غير متاح لهذه العملية حاليا",
+    STOCK_UNIT_ALREADY_EXISTS: "الصندوق موجود داخل المخزن بالفعل",
+    UNIT_NOT_SHIPPABLE: "الصندوق غير جاهز للخروج",
+    UNIT_ALREADY_OUT: "الصندوق خارج المخزن بالفعل",
+    UNIT_NOT_SHIPPED: "يمكن تسجيل المرتجع لصندوق خرج من قبل فقط",
+    CONTAINER_QUANTITY_MISMATCH: "كمية الصندوق لا تطابق العدد الثابت المسجل للمنتج",
+    NO_LOCATION_AVAILABLE: "لا يوجد مكان تخزين بسعة كافية لهذا الصندوق",
+    INVALID_FIXED_LOCATION: "اختر مكان تخزين نشطا لهذا المنتج",
+    FIXED_LOCATION_REQUIRED: "حدد مكانا ثابتا للمنتج اولا",
+    FIXED_LOCATION_FULL: "المكان الثابت لهذا المنتج ممتلئ",
+    LOCATION_CAPACITY_BELOW_USAGE: "السعة الجديدة اقل من الكمية المخزنة حاليا",
+    LOCATIONS_INCOMPATIBLE_WITH_LAYOUT: "بعض الاماكن لا تطابق شكل التخزين المختار",
+    PRODUCT_NOT_FOUND: "اضف المنتج اولا قبل انشاء ملصقات الصناديق",
+    PRODUCT_NOT_CONTAINER_TRACKED: "يمكن انشاء دفعات QR للمنتجات المتتبعة بالصناديق فقط",
+    NUMBER_OUT_OF_RANGE: "الرقم خارج النطاق المسموح",
+    RETURN_REASON_REQUIRED: "اكتب سبب المرتجع",
 };
 
 function byId(id) {
@@ -114,14 +117,18 @@ function setText(id, value) {
 }
 
 function number(value) {
-    return new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 }).format(Number(value || 0));
+    return new Intl.NumberFormat("ar-EG", { maximumFractionDigits: 4 }).format(Number(value || 0));
+}
+
+function money(value) {
+    return `${number(value)} ج.م`;
 }
 
 function formatDate(value) {
     if (!value) return "—";
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return String(value);
-    return new Intl.DateTimeFormat("en-GB", {
+    return new Intl.DateTimeFormat("ar-EG", {
         dateStyle: "medium",
         timeStyle: "short",
     }).format(date);
@@ -130,7 +137,7 @@ function formatDate(value) {
 function friendlyError(payload, status) {
     if (payload?.error && errorMessages[payload.error]) return errorMessages[payload.error];
     if (status === 401) return errorMessages.UNAUTHORIZED;
-    return "The operation could not be completed. Check the entered data and try again.";
+    return "تعذر تنفيذ العملية راجع البيانات وحاول مرة اخرى";
 }
 
 function toast(message, type = "success") {
@@ -205,7 +212,7 @@ function statusBadge(status) {
         QUARANTINE: "warning",
         EMPTY: "neutral",
     };
-    return badge(statusLabels[status] || status || "Unknown", styles[status] || "neutral");
+    return badge(statusLabels[status] || status || "غير معروف", styles[status] || "neutral");
 }
 
 function showView(viewName) {
@@ -213,7 +220,7 @@ function showView(viewName) {
         ["products", "settings", "users"].includes(viewName)
         && state.currentUser?.role !== "admin"
     ) {
-        toast("Administrator access is required.", "error");
+        toast("هذه الصفحة متاحة للمدير فقط", "error");
         viewName = "dashboard";
     }
     document.querySelectorAll(".view").forEach((view) => {
@@ -222,7 +229,11 @@ function showView(viewName) {
     document.querySelectorAll(".nav-item").forEach((item) => {
         item.classList.toggle("active", item.dataset.view === viewName);
     });
-    if (viewName !== "operations") void stopScanner();
+    if (viewName === "operations") {
+        window.setTimeout(() => void startScanner(), 150);
+    } else {
+        void stopScanner();
+    }
     window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -250,9 +261,9 @@ function updateLocationFieldVisibility() {
 function renderSettings(settings) {
     if (!settings) return;
     state.settings = settings;
-    setText("warehouse-summary", `${settings.warehouse_name} · Online`);
-    setText("settings-version", `Version ${settings.config_version ?? "—"}`);
-    setText("settings-status", settings.status === "ACTIVE" ? "Ready" : "Updating");
+    setText("warehouse-summary", `${settings.warehouse_name} · متصل`);
+    setText("settings-version", `الاصدار ${settings.config_version ?? "—"}`);
+    setText("settings-status", settings.status === "ACTIVE" ? "جاهز" : "جار التحديث");
     byId("settings-status").className = `badge ${settings.status === "ACTIVE" ? "success" : "warning"}`;
     byId("setting-name").value = settings.warehouse_name || "";
     const layout = document.querySelector(`input[name="layout_type"][value="${settings.layout_type}"]`);
@@ -267,9 +278,9 @@ function renderSettings(settings) {
 function abcBadge(abcClass) {
     const styles = { A: "success", B: "warning", C: "neutral" };
     if (abcClass === "N") {
-        return badge("Not classified", "neutral");
+        return badge("لم يصنف بعد", "neutral");
     }
-    return badge(`Class ${abcClass || "C"}`, styles[abcClass] || "neutral");
+    return badge(`فئة ${abcClass || "C"}`, styles[abcClass] || "neutral");
 }
 
 function utilizationCell(value) {
@@ -294,16 +305,17 @@ function renderRecommendations(items) {
     const container = byId("recommendations-list");
     setText(
         "recommendation-count",
-        `${number(items.length)} recommendation${items.length === 1 ? "" : "s"}`,
+        `${number(items.length)} توصية`,
     );
     if (!items.length) {
         const empty = document.createElement("div");
         empty.className = "recommendation-empty";
-        empty.textContent = "No recommendation is available yet.";
+        empty.textContent = "لا توجد توصيات حتى الآن";
         container.replaceChildren(empty);
         return;
     }
     const priorityIcons = { HIGH: "!", MEDIUM: "↗", LOW: "✓" };
+    const priorityLabels = { HIGH: "عالي", MEDIUM: "متوسط", LOW: "منخفض" };
     container.replaceChildren(
         ...items.map((item, index) => {
             const card = document.createElement("article");
@@ -317,8 +329,8 @@ function renderRecommendations(items) {
             const meta = document.createElement("div");
             meta.className = "recommendation-meta";
             meta.append(
-                badge(item.priority || "LOW", item.priority === "HIGH" ? "danger" : (item.priority === "MEDIUM" ? "warning" : "success")),
-                badge(item.category || "Warehouse", "neutral"),
+                badge(priorityLabels[item.priority] || "منخفض", item.priority === "HIGH" ? "danger" : (item.priority === "MEDIUM" ? "warning" : "success")),
+                badge(item.category || "المخزن", "neutral"),
             );
 
             const title = document.createElement("h4");
@@ -329,14 +341,14 @@ function renderRecommendations(items) {
             const action = document.createElement("div");
             action.className = "recommendation-action";
             const actionLabel = document.createElement("strong");
-            actionLabel.textContent = "Recommended action";
+            actionLabel.textContent = "الاجراء المقترح";
             const actionText = document.createElement("span");
             actionText.textContent = item.action;
             action.append(actionLabel, actionText);
 
             const impact = document.createElement("small");
             impact.className = "recommendation-impact";
-            impact.textContent = `Expected impact: ${item.impact}`;
+            impact.textContent = `النتيجة المتوقعة: ${item.impact}`;
             content.append(meta, title, detail, action, impact);
             card.append(marker, content);
             return card;
@@ -349,7 +361,7 @@ function renderLocationMap(locations) {
     if (!locations.length) {
         const empty = document.createElement("div");
         empty.className = "visual-empty";
-        empty.textContent = "Create storage locations to build the capacity map.";
+        empty.textContent = "اضف اماكن التخزين لعرض خريطة السعة";
         container.replaceChildren(empty);
         return;
     }
@@ -361,7 +373,7 @@ function renderLocationMap(locations) {
             const name = document.createElement("strong");
             name.textContent = location.display_name || location.name || location.location_id;
             const values = document.createElement("span");
-            values.textContent = `${number(location.used)} / ${Number(location.capacity) > 0 ? number(location.capacity) : "Unlimited"} units`;
+            values.textContent = `${number(location.used)} من ${Number(location.capacity) > 0 ? number(location.capacity) : "غير محدودة"} قطعة`;
             heading.append(name, values);
 
             const track = document.createElement("div");
@@ -375,9 +387,9 @@ function renderLocationMap(locations) {
             const footer = document.createElement("div");
             footer.className = "location-map-footer";
             const utilizationLabel = document.createElement("span");
-            utilizationLabel.textContent = `${number(location.utilization_pct)}% used`;
+            utilizationLabel.textContent = `${number(location.utilization_pct)}% مستخدم`;
             const rules = document.createElement("span");
-            rules.textContent = `Distance #${number(location.travel_rank)} · ABC ${(location.abc_classes || []).join(", ")}`;
+            rules.textContent = `المسافة رقم ${number(location.travel_rank)} · ABC ${(location.abc_classes || []).join(", ")}`;
             footer.append(utilizationLabel, rules);
             row.append(heading, track, footer);
             return row;
@@ -390,7 +402,7 @@ function renderAbcSummary(products) {
     if (products.length && products.every((product) => product.abc_class === "N")) {
         const empty = document.createElement("div");
         empty.className = "visual-empty";
-        empty.textContent = "Not enough Box Out history yet. Products will be grouped automatically after real outbound movement.";
+        empty.textContent = "لا توجد حركات خروج كافية وسيتم تصنيف المنتجات تلقائيا بعد تسجيل حركة فعلية";
         container.replaceChildren(empty);
         return;
     }
@@ -411,15 +423,15 @@ function renderAbcSummary(products) {
             const card = document.createElement("div");
             card.className = `abc-profile abc-${summary.abcClass.toLowerCase()}`;
             const className = document.createElement("strong");
-            className.textContent = `Class ${summary.abcClass}`;
+            className.textContent = `فئة ${summary.abcClass}`;
             const count = document.createElement("span");
-            count.textContent = `${number(summary.productCount)} products`;
+            count.textContent = `${number(summary.productCount)} منتج`;
             const units = document.createElement("small");
-            units.textContent = `${number(summary.available)} units available`;
+            units.textContent = `${number(summary.available)} قطعة متاحة`;
             const alert = document.createElement("em");
             alert.textContent = summary.reorderCount
-                ? `${number(summary.reorderCount)} reorder alert${summary.reorderCount === 1 ? "" : "s"}`
-                : "Stock level healthy";
+                ? `${number(summary.reorderCount)} تنبيه اعادة طلب`
+                : "مستوى المخزون جيد";
             card.append(className, count, units, alert);
             return card;
         }),
@@ -430,13 +442,14 @@ function renderAnalytics(data) {
     const analytics = data.analytics || {};
     const intelligence = analytics.intelligence || {};
     const space = analytics.space || {};
+    const financials = analytics.financials || {};
     const products = analytics.products || [];
     const reorderCount = Number(analytics.reorder_product_count || 0);
     const healthyProductCount = Math.max(0, products.length - reorderCount);
     setText("analytics-space", `${number(space.utilization_pct)}%`);
     setText(
         "analytics-space-detail",
-        `${number(space.used)} stored units ÷ ${number(space.capacity)} location capacity`,
+        `${number(space.used)} قطعة مخزنة من سعة ${number(space.capacity)} قطعة`,
     );
     setMeter("analytics-space-meter", space.utilization_pct);
     setText("analytics-turnover", `${number(analytics.turnover_30d_estimate)}×`);
@@ -447,15 +460,15 @@ function renderAnalytics(data) {
     );
     setText(
         "analytics-placement-detail",
-        `${number(intelligence.compliant_box_count)} of ${number(intelligence.stored_box_count)} stored boxes follow the selected method`,
+        `${number(intelligence.compliant_box_count)} من ${number(intelligence.stored_box_count)} صندوق مطابق لطريقة التخزين`,
     );
     setMeter("analytics-placement-meter", intelligence.placement_compliance_pct);
     setText("analytics-inventory", `${number(healthyProductCount)} / ${number(products.length)}`);
     setText(
         "analytics-inventory-detail",
         reorderCount
-            ? `${number(reorderCount)} product(s) need stock review`
-            : "All products are above their reorder level",
+            ? `${number(reorderCount)} منتج يحتاج مراجعة الكمية`
+            : "كل المنتجات اعلى من نقطة اعادة الطلب",
     );
     setMeter(
         "analytics-inventory-meter",
@@ -469,35 +482,35 @@ function renderAnalytics(data) {
         ? "High"
         : (crowdedCount > 0 || reorderCount > 0 ? "Medium" : "Low");
     const priority = criticalCount
-        ? "Capacity"
+        ? "السعة"
         : (receivingUnits
-            ? "Receiving"
+            ? "الاستلام"
             : (crowdedCount
-                ? "Capacity"
-                : (reorderCount ? "Low stock" : "All clear")));
+                ? "السعة"
+                : (reorderCount ? "مخزون منخفض" : "لا توجد مشكلة")));
     setText("analytics-risk", priority);
     setText(
         "analytics-risk-detail",
         criticalCount
-            ? `${number(criticalCount)} critical location(s)`
+            ? `${number(criticalCount)} مكان ممتلئ بشكل حرج`
             : (receivingUnits
-                ? `${number(receivingUnits)} units waiting in Receiving`
+                ? `${number(receivingUnits)} قطعة تنتظر في منطقة الاستلام`
                 : (crowdedCount
-                    ? `${number(crowdedCount)} crowded location(s)`
-                    : "No urgent capacity issue")),
+                    ? `${number(crowdedCount)} مكان قريب من الامتلاء`
+                    : "لا توجد مشكلة سعة عاجلة")),
     );
     byId("analytics-risk").className = `risk-${risk.toLowerCase()}`;
 
     const stats = data.stats || {};
     const stockParts = [
-        `${number(space.used)} stored`,
-        Number(stats.receiving || 0) ? `${number(stats.receiving)} receiving` : "",
-        Number(stats.quarantine || 0) ? `${number(stats.quarantine)} quarantine` : "",
-        Number(stats.picked || 0) ? `${number(stats.picked)} staging` : "",
+        `${number(space.used)} مخزن`,
+        Number(stats.receiving || 0) ? `${number(stats.receiving)} في الاستلام` : "",
+        Number(stats.quarantine || 0) ? `${number(stats.quarantine)} مرتجع` : "",
+        Number(stats.picked || 0) ? `${number(stats.picked)} جاهز للخروج` : "",
     ].filter(Boolean);
     setText(
         "calculation-total-units",
-        `${number(stats.on_hand)} units = ${stockParts.join(" + ") || "no stock"}`,
+        `${number(stats.on_hand)} قطعة = ${stockParts.join(" + ") || "لا يوجد مخزون"}`,
     );
     setText(
         "calculation-capacity",
@@ -505,33 +518,36 @@ function renderAnalytics(data) {
     );
     setText(
         "calculation-placement",
-        `${number(intelligence.compliant_box_count)} of ${number(intelligence.stored_box_count)} stored boxes`,
+        `${number(intelligence.compliant_box_count)} من ${number(intelligence.stored_box_count)} صندوق`,
     );
 
-    setText("intelligence-score", number(intelligence.score));
-    setText("intelligence-grade", intelligence.grade || "Waiting for data");
+    const hasOperationalData = intelligence.has_operational_data !== false;
+    setText("intelligence-score", hasOperationalData ? number(intelligence.score) : "—");
+    setText("intelligence-grade", intelligence.grade || "لا توجد بيانات");
     byId("intelligence-grade").className = `health-grade grade-${String(intelligence.grade || "").toLowerCase().replaceAll(" ", "-")}`;
     byId("intelligence-score-ring").style.setProperty(
         "--score",
-        Math.max(0, Math.min(100, Number(intelligence.score || 0))),
+        hasOperationalData
+            ? Math.max(0, Math.min(100, Number(intelligence.score || 0)))
+            : 0,
     );
-    setText("strategy-insight-title", intelligence.strategy_title || "Warehouse analysis");
+    setText("strategy-insight-title", intelligence.strategy_title || "تحليل المخزن");
     setText("strategy-insight-text", intelligence.strategy_description || "");
     setText("settings-impact-note", intelligence.settings_impact_message || "");
     setText(
         "analytics-layout",
-        layoutLabels[analytics.layout_type] || analytics.layout_type || "Layout —",
+        layoutLabels[analytics.layout_type] || analytics.layout_type || "شكل التخزين —",
     );
     setText(
         "analytics-strategy",
         strategyLabels[analytics.allocation_strategy]
             || analytics.allocation_strategy
-            || "Strategy —",
+            || "طريقة التوزيع —",
     );
 
     const warning = byId("analytics-warning");
     if (Number(analytics.fixed_assignments_missing || 0) > 0) {
-        warning.textContent = `${number(analytics.fixed_assignments_missing)} product(s) still need a fixed storage location. New boxes for them will stay in Receiving until assigned.`;
+        warning.textContent = `${number(analytics.fixed_assignments_missing)} منتج يحتاج مكان تخزين ثابت وستبقى صناديقه الجديدة في الاستلام حتى يتم تحديده`;
         warning.classList.remove("hidden");
     } else {
         warning.classList.add("hidden");
@@ -544,13 +560,13 @@ function renderAnalytics(data) {
     const locationsBody = byId("analytics-locations-body");
     const locations = analytics.locations || [];
     if (!locations.length) {
-        emptyTable(locationsBody, 5, "Create storage locations to see utilization.");
+        emptyTable(locationsBody, 5, "اضف اماكن تخزين لعرض نسبة الاستخدام");
     } else {
         locationsBody.replaceChildren(
             ...locations.slice(0, 12).map((location) =>
                 tableRow([
                     location.display_name || location.name || location.location_id,
-                    `${number(location.used)} / ${Number(location.capacity) > 0 ? number(location.capacity) : "Unlimited"}`,
+                    `${number(location.used)} / ${Number(location.capacity) > 0 ? number(location.capacity) : "غير محدودة"}`,
                     utilizationCell(location.utilization_pct),
                     `#${number(location.travel_rank)}`,
                     (location.abc_classes || []).join(", "),
@@ -562,7 +578,7 @@ function renderAnalytics(data) {
     const productsBody = byId("analytics-products-body");
     const tableProducts = analytics.products || [];
     if (!tableProducts.length) {
-        emptyTable(productsBody, 5, "Add products to see planning recommendations.");
+        emptyTable(productsBody, 5, "اضف منتجات لعرض توصيات التخطيط");
     } else {
         productsBody.replaceChildren(
             ...tableProducts.slice(0, 12).map((product) =>
@@ -572,12 +588,25 @@ function renderAnalytics(data) {
                     number(product.available),
                     number(product.reorder_point),
                     product.reorder_now
-                        ? badge("Reorder", "danger")
-                        : badge("Healthy", "success"),
+                        ? badge("اطلب كمية", "danger")
+                        : badge("الكمية جيدة", "success"),
                 ]),
             ),
         );
     }
+
+    setText("analytics-stock-cost", money(financials.stock_purchase_value));
+    setText("analytics-stock-sales", money(financials.stock_selling_value));
+    setText("analytics-potential-profit", money(financials.potential_stock_profit));
+    setText(
+        "analytics-potential-margin",
+        `هامش الربح ${number(financials.potential_margin_percent)}%`,
+    );
+    setText("analytics-recorded-profit", money(financials.recorded_gross_profit));
+    setText(
+        "analytics-recorded-margin",
+        `هامش الربح الفعلي ${number(financials.recorded_margin_percent)}%`,
+    );
 }
 
 function renderDashboard(data) {
@@ -588,20 +617,20 @@ function renderDashboard(data) {
     ).length;
     setText("stat-on-hand", number(stats.on_hand));
     const stockDetailParts = [
-        `${number(data.analytics?.space?.used || 0)} stored`,
-        Number(stats.receiving || 0) ? `${number(stats.receiving)} receiving` : "",
-        Number(stats.quarantine || 0) ? `${number(stats.quarantine)} quarantine` : "",
-        Number(stats.picked || 0) ? `${number(stats.picked)} staging` : "",
+        `${number(data.analytics?.space?.used || 0)} مخزن`,
+        Number(stats.receiving || 0) ? `${number(stats.receiving)} في الاستلام` : "",
+        Number(stats.quarantine || 0) ? `${number(stats.quarantine)} مرتجع` : "",
+        Number(stats.picked || 0) ? `${number(stats.picked)} جاهز للخروج` : "",
     ].filter(Boolean);
-    setText("stat-on-hand-detail", stockDetailParts.join(" · ") || "No units inside");
+    setText("stat-on-hand-detail", stockDetailParts.join(" · ") || "لا توجد قطع داخل المخزن");
     setText("stat-boxes", number(boxesInStock));
     setText("stat-products", number(stats.product_count));
     setText("stat-alerts", number((data.low_stock_alerts || []).length));
     setText(
         "stat-alerts-detail",
         data.low_stock_alerts?.length
-            ? "Products at or below their reorder level"
-            : "All products have enough stock",
+            ? "منتجات وصلت لنقطة اعادة الطلب"
+            : "كل المنتجات كميتها كافية",
     );
     renderSettings(data.settings);
     renderAnalytics(data);
@@ -611,7 +640,7 @@ function renderDashboard(data) {
         .slice(0, 10);
     const tbody = byId("movements-table-body");
     if (!visibleMovements.length) {
-        emptyTable(tbody, 6, "No warehouse operations yet.");
+        emptyTable(tbody, 6, "لا توجد عمليات مخزن حتى الآن");
         return;
     }
     tbody.replaceChildren(
@@ -621,7 +650,7 @@ function renderDashboard(data) {
                 movement.unit_id,
                 movement.sku,
                 number(movement.quantity),
-                movement.operator_id || "System",
+                movement.operator_id || "النظام",
                 formatDate(movement.occurred_at),
             ]),
         ),
@@ -631,7 +660,7 @@ function renderDashboard(data) {
 function renderProducts() {
     const tbody = byId("products-table-body");
     if (!state.products.length) {
-        emptyTable(tbody, 7, "Add your first product to start generating box labels.");
+        emptyTable(tbody, 10, "اضف اول منتج لبدء انشاء ملصقات الصناديق");
         return;
     }
     const analyticsBySku = new Map(
@@ -643,10 +672,16 @@ function renderProducts() {
                 product.sku,
                 product.name,
                 number(product.units_per_box || 1),
+                money(product.purchase_price_per_box),
+                money(product.selling_price_per_box),
+                `${money(
+                    Number(product.selling_price_per_box || 0)
+                    - Number(product.purchase_price_per_box || 0),
+                )}`,
                 number(product.generated_label_count || 0),
                 number(product.on_hand),
                 abcBadge(analyticsBySku.get(product.sku)?.abc_class || product.abc_class),
-                product.fixed_location_id || "Not assigned",
+                product.fixed_location_id || "غير محدد",
             ]),
         ),
     );
@@ -669,7 +704,7 @@ function renderLocations() {
     );
     const tbody = byId("locations-table-body");
     if (!storageLocations.length) {
-        emptyTable(tbody, 5, "Create your first storage location.");
+        emptyTable(tbody, 5, "اضف اول مكان تخزين");
         return;
     }
     tbody.replaceChildren(
@@ -677,7 +712,7 @@ function renderLocations() {
             tableRow([
                 `${location.location_id} — ${location.name}`,
                 locationAddress(location),
-                `${number(location.current_units)} / ${Number(location.capacity_units) > 0 ? number(location.capacity_units) : "Unlimited"}`,
+                `${number(location.current_units)} / ${Number(location.capacity_units) > 0 ? number(location.capacity_units) : "غير محدودة"}`,
                 `#${number(location.travel_rank)}`,
                 (location.abc_classes || []).join(", "),
             ]),
@@ -690,7 +725,7 @@ function updateFixedLocationOptions() {
     const current = select.value;
     const placeholder = document.createElement("option");
     placeholder.value = "";
-    placeholder.textContent = "No fixed location";
+    placeholder.textContent = "بدون مكان ثابت";
     const options = state.locations
         .filter((location) => location.location_type === "STORAGE" && location.active !== false)
         .map((location) => {
@@ -713,20 +748,41 @@ function renderInventory() {
     });
     const tbody = byId("stock-units-table-body");
     if (!units.length) {
-        emptyTable(tbody, 5, query ? "No matching boxes found." : "No boxes have been received yet.");
-        return;
+        emptyTable(tbody, 5, query ? "لا توجد صناديق مطابقة" : "لم يتم استلام صناديق بعد");
+    } else {
+        tbody.replaceChildren(
+            ...units.map((unit) =>
+                tableRow([
+                    unit.unit_id,
+                    unit.sku,
+                    number(unit.quantity),
+                    statusBadge(unit.status),
+                    unit.location_id,
+                ]),
+            ),
+        );
     }
-    tbody.replaceChildren(
-        ...units.map((unit) =>
+    const historyBody = byId("inventory-history-table-body");
+    if (!state.inventoryHistory.length) {
+        emptyTable(historyBody, 10, "لا توجد حركات مخزون حتى الآن");
+    } else {
+        historyBody.replaceChildren(
+            ...state.inventoryHistory.map((item) =>
             tableRow([
-                unit.unit_id,
-                unit.sku,
-                number(unit.quantity),
-                statusBadge(unit.status),
-                unit.location_id,
+                formatDate(item.occurred_at),
+                badge(movementLabels[item.operation_type] || item.operation_type, "neutral"),
+                item.unit_id,
+                item.sku,
+                number(item.quantity),
+                money(item.purchase_price_per_box),
+                money(item.selling_price_per_box),
+                number(item.balance_after),
+                item.operator_id || "النظام",
+                item.reason || "—",
             ]),
-        ),
-    );
+            ),
+        );
+    }
 }
 
 function updateQrProducts() {
@@ -734,7 +790,7 @@ function updateQrProducts() {
     const current = select.value;
     const placeholder = document.createElement("option");
     placeholder.value = "";
-    placeholder.textContent = state.products.length ? "Select a product" : "Add a product first";
+    placeholder.textContent = state.products.length ? "اختر منتجا" : "اضف منتجا اولا";
     const options = state.products
         .filter((product) => product.tracking_type === "CONTAINER")
         .map((product) => {
@@ -756,16 +812,18 @@ async function loadAll() {
     if (state.refreshInFlight || !state.appStarted) return;
     state.refreshInFlight = true;
     try {
-        const [health, dashboard, products, locations, stockUnits] = await Promise.all([
+        const [health, dashboard, products, locations, stockUnits, history] = await Promise.all([
             api("/api/health"),
             api("/api/dashboard"),
             api("/api/products"),
             api("/api/locations"),
             api("/api/stock-units"),
+            api("/api/inventory-history?limit=500"),
         ]);
         state.products = products.products || [];
         state.locations = locations.locations || [];
         state.stockUnits = stockUnits.stock_units || [];
+        state.inventoryHistory = history.inventory_history || [];
         renderDashboard(dashboard);
         renderProducts();
         renderLocations();
@@ -774,15 +832,15 @@ async function loadAll() {
         updateFixedLocationOptions();
         const connection = byId("connection-status");
         connection.className = "connection online";
-        connection.lastElementChild.textContent = health.backend === "firebase" ? "Firebase connected" : "Local demo";
+        connection.lastElementChild.textContent = health.backend === "firebase" ? "Firebase متصل" : "نسخة محلية";
     } catch (error) {
         if (error.payload?.error === "UNAUTHENTICATED") {
-            showLogin("Your session expired. Sign in again.");
+            showLogin("انتهت الجلسة سجل الدخول مرة اخرى");
             return;
         }
         const connection = byId("connection-status");
         connection.className = "connection offline";
-        connection.lastElementChild.textContent = "Connection failed";
+        connection.lastElementChild.textContent = "فشل الاتصال";
         toast(error.message, "error");
     } finally {
         state.refreshInFlight = false;
@@ -820,7 +878,7 @@ async function showApplication(user, { authRequired = true } = {}) {
     byId("login-screen").classList.add("hidden");
     byId("app-shell").classList.remove("hidden");
     setText("current-username", user.username);
-    setText("current-role", user.role === "admin" ? "Administrator" : "Operator");
+    setText("current-role", user.role === "admin" ? "مدير" : "عامل");
     const userMenu = byId("user-menu");
     userMenu.querySelector(".user-avatar").textContent = user.username.slice(0, 1).toUpperCase();
     byId("logout-button").classList.toggle("hidden", !authRequired);
@@ -836,7 +894,7 @@ async function initializeAuth() {
         state.authRequired = Boolean(status.auth_required);
         if (!state.authRequired) {
             await showApplication(
-                { username: "Local demo", role: "admin" },
+                { username: "نسخة محلية", role: "admin" },
                 { authRequired: false },
             );
             return;
@@ -849,7 +907,7 @@ async function initializeAuth() {
             showLogin();
         }
     } catch (error) {
-        showLogin("The server could not be reached. Check the server window and refresh.");
+        showLogin("تعذر الوصول للسيرفر تاكد انه يعمل ثم حدث الصفحة");
     }
 }
 
@@ -858,7 +916,7 @@ async function submitLogin(event) {
     const button = byId("login-button");
     const result = byId("login-result");
     button.disabled = true;
-    button.textContent = "Signing in…";
+    button.textContent = "جار تسجيل الدخول";
     try {
         const user = await api("/api/login", {
             method: "POST",
@@ -877,7 +935,7 @@ async function submitLogin(event) {
         byId("login-password").focus();
     } finally {
         button.disabled = false;
-        button.textContent = "Sign in";
+        button.textContent = "تسجيل الدخول";
     }
 }
 
@@ -897,15 +955,15 @@ async function loadUsers() {
         const result = await api("/api/users");
         state.users = result.users || [];
         if (!state.users.length) {
-            emptyTable(tbody, 3, "No users found.");
+            emptyTable(tbody, 3, "لا يوجد مستخدمون");
             return;
         }
         tbody.replaceChildren(
             ...state.users.map((user) =>
                 tableRow([
                     user.username,
-                    badge(user.role === "admin" ? "Administrator" : "Operator", "neutral"),
-                    badge(user.active === false ? "Disabled" : "Active", user.active === false ? "warning" : "success"),
+                    badge(user.role === "admin" ? "مدير" : "عامل", "neutral"),
+                    badge(user.active === false ? "موقوف" : "نشط", user.active === false ? "warning" : "success"),
                 ]),
             ),
         );
@@ -920,7 +978,7 @@ async function createUser(event) {
     const button = byId("create-user-button");
     const resultBox = byId("user-result");
     button.disabled = true;
-    button.textContent = "Creating…";
+    button.textContent = "جار الانشاء";
     try {
         const result = await api("/api/users", {
             method: "POST",
@@ -931,7 +989,7 @@ async function createUser(event) {
             },
         });
         resultBox.className = "result-box success";
-        resultBox.textContent = `${result.username} was created as ${result.role}.`;
+        resultBox.textContent = `تم انشاء المستخدم ${result.username}`;
         resultBox.classList.remove("hidden");
         form.reset();
         await loadUsers();
@@ -941,7 +999,7 @@ async function createUser(event) {
         resultBox.classList.remove("hidden");
     } finally {
         button.disabled = false;
-        button.textContent = "Create user";
+        button.textContent = "انشاء المستخدم";
     }
 }
 
@@ -954,16 +1012,16 @@ function validateScannedBox(entity) {
     const status = entity?.status;
     if (state.activeOperation === "IN" && status !== "GENERATED") {
         return status === "SHIPPED"
-            ? "This box is outside the warehouse. Use Retrieve Box and record the reason."
-            : "This box is already inside the warehouse.";
+            ? "هذا الصندوق خارج المخزن استخدم المرتجع وسجل السبب"
+            : "هذا الصندوق داخل المخزن بالفعل";
     }
     if (state.activeOperation === "OUT" && !["AVAILABLE", "PICKED"].includes(status)) {
         return status === "SHIPPED"
-            ? "This box is already outside the warehouse."
-            : "This box is not ready for Box Out.";
+            ? "هذا الصندوق خارج المخزن بالفعل"
+            : "هذا الصندوق غير جاهز للخروج";
     }
     if (state.activeOperation === "RETURN" && status !== "SHIPPED") {
-        return "This box is already inside the warehouse.";
+        return "هذا الصندوق داخل المخزن بالفعل";
     }
     return "";
 }
@@ -985,6 +1043,8 @@ function resetOperation({ keepResult = false } = {}) {
 function selectOperation(operationType, { open = true } = {}) {
     if (!operations[operationType]) return;
     state.activeOperation = operationType;
+    state.lastScanValue = "";
+    state.lastScanAt = 0;
     const operation = operations[operationType];
     const icon = byId("active-operation-icon");
     icon.textContent = operation.icon;
@@ -1010,7 +1070,7 @@ function showOperationError(message) {
 
 function applyScannedBox(result) {
     if (!["CONTAINER", "STOCK_UNIT"].includes(result.entity_type)) {
-        showOperationError("Scan a box QR code, not a product or location code.");
+        showOperationError("امسح QR صندوق وليس كود منتج او مكان");
         return false;
     }
     const validationMessage = validateScannedBox(result.entity);
@@ -1026,9 +1086,9 @@ function applyScannedBox(result) {
         : operationEntityQuantity(entity);
     setText("scan-box-id", result.entity_id);
     setText("scan-product", product ? `${entity.sku} — ${product.name}` : entity.sku);
-    setText("scan-quantity", `${number(quantity)} units`);
-    setText("scan-status", statusLabels[entity.status] || entity.status || "Unknown");
-    setText("scan-location", entity.location_id || "Not assigned yet");
+    setText("scan-quantity", `${number(quantity)} قطعة`);
+    setText("scan-status", statusLabels[entity.status] || entity.status || "غير معروف");
+    setText("scan-location", entity.location_id || "لم يحدد بعد");
     byId("operation-placeholder").classList.add("hidden");
     byId("operation-details").classList.remove("hidden");
     byId("operation-result").classList.add("hidden");
@@ -1043,7 +1103,7 @@ function applyScannedBox(result) {
 async function resolveScanValue(value) {
     const normalized = String(value || "").trim();
     if (!normalized) {
-        showOperationError("Scan a QR code or enter the box ID first.");
+        showOperationError("امسح QR او اكتب كود الصندوق اولا");
         return false;
     }
     try {
@@ -1075,7 +1135,7 @@ function newOperationId() {
 
 async function confirmOperation() {
     if (!state.scanned) {
-        showOperationError("Scan a box before confirming the operation.");
+        showOperationError("امسح الصندوق اولا");
         return;
     }
     const button = byId("confirm-operation");
@@ -1087,13 +1147,13 @@ async function confirmOperation() {
     if (state.activeOperation === "RETURN") {
         const reason = byId("retrieve-reason").value.trim();
         if (!reason) {
-            showOperationError("Enter the reason for this retrieval.");
+            showOperationError("اكتب سبب المرتجع");
             return;
         }
         body.reason = reason;
     }
     button.disabled = true;
-    button.textContent = "Processing…";
+    button.textContent = "جار التسجيل";
     try {
         const result = await api("/api/simple-operations", {
             method: "POST",
@@ -1103,11 +1163,11 @@ async function confirmOperation() {
         const placementWarning = result.placement && result.placement.stored === false;
         resultBox.className = `result-box ${placementWarning ? "warning" : "success"}`;
         const placementDetail = result.placement?.stored
-            ? ` Placement method: ${strategyLabels[result.placement.strategy] || result.placement.strategy}.`
+            ? ` طريقة التوزيع ${strategyLabels[result.placement.strategy] || result.placement.strategy}`
             : "";
-        resultBox.textContent = `${result.message}${placementDetail} You can scan the next box now.`;
+        resultBox.textContent = `${result.message}${placementDetail} ويمكنك مسح الصندوق التالي الآن`;
         resultBox.classList.remove("hidden");
-        button.textContent = "Completed";
+        button.textContent = "تم";
         toast(result.message, placementWarning ? "error" : "success");
         await loadAll();
         state.scanned = null;
@@ -1117,6 +1177,26 @@ async function confirmOperation() {
         button.disabled = false;
         button.textContent = operations[state.activeOperation].confirm;
     }
+}
+
+function updateProductPricePreview() {
+    const unitsPerBox = Math.max(1, Number(byId("product-units-per-box").value || 1));
+    const purchasePerBox = Math.max(
+        0,
+        Number(byId("product-purchase-price-per-box").value || 0),
+    );
+    const sellingPerBox = Math.max(
+        0,
+        Number(byId("product-selling-price-per-box").value || 0),
+    );
+    const profitPerBox = sellingPerBox - purchasePerBox;
+    const margin = sellingPerBox > 0 ? (profitPerBox / sellingPerBox) * 100 : 0;
+    const purchasePerUnit = purchasePerBox / unitsPerBox;
+    const sellingPerUnit = sellingPerBox / unitsPerBox;
+    setText(
+        "product-price-preview",
+        `ربح الصندوق ${money(profitPerBox)} وهامش الربح ${number(margin)}% · سعر القطعة محسوب داخليا شراء ${money(purchasePerUnit)} وبيع ${money(sellingPerUnit)}`,
+    );
 }
 
 async function saveProduct(event) {
@@ -1131,19 +1211,28 @@ async function saveProduct(event) {
                 name: byId("product-name").value,
                 tracking_type: "CONTAINER",
                 units_per_box: Number(byId("product-units-per-box").value),
+                purchase_price_per_box: Number(
+                    byId("product-purchase-price-per-box").value,
+                ),
+                selling_price_per_box: Number(
+                    byId("product-selling-price-per-box").value,
+                ),
                 safety_stock: Number(byId("product-safety-stock").value),
                 lead_time_days: Number(byId("product-lead-time").value),
                 fixed_location_id: byId("product-fixed-location").value,
             },
         });
         resultBox.className = "result-box success";
-        resultBox.textContent = `${response.product.name} was saved. You can generate its box labels now.`;
+        resultBox.textContent = `تم حفظ ${response.product.name} ويمكنك الآن انشاء ملصقات الصناديق`;
         resultBox.classList.remove("hidden");
         const savedSku = response.product.sku;
         form.reset();
         byId("product-units-per-box").value = "1";
         byId("product-safety-stock").value = "2";
         byId("product-lead-time").value = "7";
+        byId("product-purchase-price-per-box").value = "0";
+        byId("product-selling-price-per-box").value = "0";
+        updateProductPricePreview();
         await loadAll();
         byId("qr-batch-product").value = savedSku;
         updateQrSummary();
@@ -1158,13 +1247,13 @@ function updateQrSummary() {
     const product = state.products.find((item) => item.sku === byId("qr-batch-product").value);
     const count = Number(byId("qr-batch-count").value || 0);
     if (!product || !Number.isInteger(count) || count < 1) {
-        setText("qr-batch-summary", "Select a product and enter the number of boxes.");
+        setText("qr-batch-summary", "اختر المنتج واكتب عدد الصناديق");
         return;
     }
     const unitsPerBox = Number(product.units_per_box || 1);
     setText(
         "qr-batch-summary",
-        `${number(count)} unique box labels × ${number(unitsPerBox)} units = ${number(count * unitsPerBox)} total units.`,
+        `${number(count)} ملصق صندوق مختلف × ${number(unitsPerBox)} قطعة = ${number(count * unitsPerBox)} قطعة اجمالا`,
     );
 }
 
@@ -1176,12 +1265,12 @@ async function generateQrBatch(event) {
     const resultBox = byId("qr-batch-result");
     if (!sku || !Number.isInteger(count) || count < 1 || count > 5000) {
         resultBox.className = "result-box error";
-        resultBox.textContent = "Select a product and enter a whole number from 1 to 5000.";
+        resultBox.textContent = "اختر المنتج واكتب عددا صحيحا من 1 الى 5000";
         resultBox.classList.remove("hidden");
         return;
     }
     button.disabled = true;
-    button.textContent = "Generating labels…";
+    button.textContent = "جار انشاء الملصقات";
     try {
         const response = await fetch("/api/qr/batches", {
             method: "POST",
@@ -1210,9 +1299,9 @@ async function generateQrBatch(event) {
         link.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
         resultBox.className = "result-box success";
-        resultBox.textContent = `${number(count)} unique QR labels were generated and downloaded.`;
+        resultBox.textContent = `تم انشاء وتحميل ${number(count)} ملصق QR مختلف`;
         resultBox.classList.remove("hidden");
-        toast("QR label batch downloaded.", "success");
+        toast("تم تحميل دفعة ملصقات QR", "success");
         await loadAll();
     } catch (error) {
         resultBox.className = "result-box error";
@@ -1220,7 +1309,7 @@ async function generateQrBatch(event) {
         resultBox.classList.remove("hidden");
     } finally {
         button.disabled = false;
-        button.textContent = "Generate and download";
+        button.textContent = "انشاء وتحميل";
     }
 }
 
@@ -1230,7 +1319,7 @@ async function saveLocation(event) {
     const button = byId("save-location");
     const resultBox = byId("location-result");
     button.disabled = true;
-    button.textContent = "Saving…";
+    button.textContent = "جار الحفظ";
     try {
         const result = await api("/api/locations", {
             method: "POST",
@@ -1250,7 +1339,7 @@ async function saveLocation(event) {
             },
         });
         resultBox.className = "result-box success";
-        resultBox.textContent = `${result.location.name} was saved and is available for automatic placement.`;
+        resultBox.textContent = `تم حفظ ${result.location.name} واصبح متاحا للتسكين التلقائي`;
         resultBox.classList.remove("hidden");
         form.reset();
         byId("location-capacity").value = "100";
@@ -1258,14 +1347,14 @@ async function saveLocation(event) {
         byId("location-abc-classes").value = "A,B,C";
         updateLocationFieldVisibility();
         await loadAll();
-        toast("Storage location saved.", "success");
+        toast("تم حفظ مكان التخزين", "success");
     } catch (error) {
         resultBox.className = "result-box error";
         resultBox.textContent = error.message;
         resultBox.classList.remove("hidden");
     } finally {
         button.disabled = false;
-        button.textContent = "Save location";
+        button.textContent = "حفظ المكان";
     }
 }
 
@@ -1290,12 +1379,12 @@ async function saveSettings(event) {
     const resultBox = byId("settings-result");
     if (!layout || !allocation) {
         resultBox.className = "result-box error";
-        resultBox.textContent = "Choose one location structure and one placement method.";
+        resultBox.textContent = "اختر شكل اماكن التخزين وطريقة توزيع الصناديق";
         resultBox.classList.remove("hidden");
         return;
     }
     button.disabled = true;
-    button.textContent = "Saving…";
+    button.textContent = "جار الحفظ";
     try {
         const result = await api("/api/settings", {
             method: "POST",
@@ -1307,21 +1396,21 @@ async function saveSettings(event) {
         });
         renderSettings(result.settings);
         resultBox.className = "result-box success";
-        resultBox.textContent = "Warehouse settings saved. New Box In operations will use this setup automatically.";
+        resultBox.textContent = "تم حفظ اعدادات المخزن وستستخدمها عمليات الدخول الجديدة تلقائيا";
         resultBox.classList.remove("hidden");
-        toast("Warehouse settings saved.", "success");
+        toast("تم حفظ اعدادات المخزن", "success");
         await loadAll();
     } catch (error) {
         resultBox.className = "result-box error";
         const locations = error.payload?.details?.locations || [];
         const details = locations.length
-            ? ` Update these locations first: ${locations.map((item) => item.location_id).join(", ")}.`
+            ? ` حدث هذه الاماكن اولا ${locations.map((item) => item.location_id).join(", ")}`
             : "";
         resultBox.textContent = `${error.message}${details}`;
         resultBox.classList.remove("hidden");
     } finally {
         button.disabled = false;
-        button.textContent = "Save warehouse setup";
+        button.textContent = "حفظ اعدادات المخزن";
     }
 }
 
@@ -1337,23 +1426,38 @@ async function stopScanner() {
 }
 
 async function onScanSuccess(decodedText) {
-    if (state.scannerBusy) return;
+    const normalized = String(decodedText || "").trim();
+    const now = Date.now();
+    if (
+        state.scannerBusy
+        || (state.activeOperation === "RETURN" && state.scanned)
+        || (
+            normalized === state.lastScanValue
+            && now - state.lastScanAt < 7000
+        )
+    ) {
+        return;
+    }
     state.scannerBusy = true;
-    await stopScanner();
-    await resolveScanValue(decodedText);
-    window.setTimeout(() => {
-        state.scannerBusy = false;
-    }, 1000);
+    state.lastScanValue = normalized;
+    state.lastScanAt = now;
+    try {
+        await resolveScanValue(normalized);
+    } finally {
+        window.setTimeout(() => {
+            state.scannerBusy = false;
+        }, 1000);
+    }
 }
 
 async function startScanner() {
-    await stopScanner();
+    if (state.scanner) return;
     if (typeof Html5QrcodeScanner === "undefined") {
-        showOperationError("The camera scanner is not available. Use a USB scanner or enter the box ID.");
+        showOperationError("الكاميرا غير متاحة استخدم قارئ USB او اكتب كود الصندوق");
         return;
     }
     if (!window.isSecureContext && !["localhost", "127.0.0.1"].includes(location.hostname)) {
-        showOperationError("Camera scanning needs HTTPS when the dashboard is opened from another device.");
+        showOperationError("تشغيل الكاميرا على جهاز اخر يحتاج رابط HTTPS");
         return;
     }
     state.scanner = new Html5QrcodeScanner(
@@ -1391,6 +1495,9 @@ function registerEvents() {
     byId("qr-batch-form").addEventListener("submit", generateQrBatch);
     byId("qr-batch-product").addEventListener("change", updateQrSummary);
     byId("qr-batch-count").addEventListener("input", updateQrSummary);
+    byId("product-units-per-box").addEventListener("input", updateProductPricePreview);
+    byId("product-purchase-price-per-box").addEventListener("input", updateProductPricePreview);
+    byId("product-selling-price-per-box").addEventListener("input", updateProductPricePreview);
     byId("inventory-search").addEventListener("input", renderInventory);
     byId("settings-form").addEventListener("submit", saveSettings);
     byId("location-form").addEventListener("submit", saveLocation);
@@ -1406,6 +1513,7 @@ function registerEvents() {
 
 document.addEventListener("DOMContentLoaded", async () => {
     registerEvents();
+    updateProductPricePreview();
     await initializeAuth();
     window.setInterval(loadAll, 10000);
 });

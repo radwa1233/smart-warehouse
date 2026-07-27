@@ -6,7 +6,7 @@ A scan-first warehouse management system for Firebase. The daily dashboard is in
 - **Box Out** — scan an in-stock box; its full quantity is shipped.
 - **Retrieve Box** — scan a previously shipped box, record the return reason, then return it to stock.
 
-The interface is in English and works without robots. A USB QR scanner, the device camera, or a manually entered box ID can all use the same workflow. Industrial cameras, robots, or a WCS can be connected later through the API.
+The interface is in Arabic and works without robots. A USB QR scanner, the device camera, or a manually entered box ID can all use the same workflow. Industrial cameras, robots, or a WCS can be connected later through the API.
 
 ## Core model
 
@@ -175,6 +175,12 @@ $env:WMS_EQUIPMENT_ID="ROBOT-01"
 
 Product documents keep only the fields staff configure at the top level. Automatic balances, QR serial counters, and ABC activity are grouped under one clearly named `system_generated` map. New Firestore movement documents use `IN`, `OUT`, and `RETRIEVE` in `movement_type`.
 
+Purchase and selling prices are entered per box. Every Box In snapshots those
+prices on the physical box, so changing a product price later does not rewrite
+old stock or profit history. A separate `inventory_history` collection stores
+only IN, OUT, and RETRIEVE business events with quantities, balance, operator,
+box prices, and financial effects.
+
 Historical documents keep their old shape until migrated. The supplied tool simplifies products and movement names together. Preview first, then apply:
 
 ```powershell
@@ -251,7 +257,7 @@ Then open `http://127.0.0.1:5000`. The default `memory` backend resets when the 
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The 56-test Python suite covers QR signature stability, batch serial uniqueness, fixed box quantities, idempotency, strict fixed-location placement, capacity checks, settings-aware warehouse intelligence, safe Firebase reset behavior, PDF/CSV reports, Firebase-ready API behavior, production security, login and roles, operator audit history, settings changes, and the full Box In → Box Out → Retrieve workflow. A separate DOM test verifies login, administrator/operator views, user creation, locations, intelligence analytics, report downloads, the English scan-first interface, and settings.
+The 58-test Python suite covers QR signature stability, batch serial uniqueness, fixed box quantities, price snapshots, profit history, empty-warehouse scoring, idempotency, strict fixed-location placement, capacity checks, settings-aware warehouse intelligence, safe Firebase reset behavior, PDF/CSV reports, Firebase-ready API behavior, production security, login and roles, operator audit history, settings changes, and the full Box In → Box Out → Retrieve workflow. A separate DOM test verifies login, administrator/operator views, user creation, locations, intelligence analytics, report downloads, the Arabic scan-first interface, and settings.
 
 ## Legacy data
 

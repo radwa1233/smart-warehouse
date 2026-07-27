@@ -166,6 +166,26 @@ def normalize_product(payload: dict, default_tracking_type: str, existing: dict 
             payload.get("units_per_box", current.get("units_per_box", 1)),
             field="units_per_box",
         ),
+        "purchase_price_per_box": clean_quantity(
+            as_number(
+                payload.get(
+                    "purchase_price_per_box",
+                    current.get("purchase_price_per_box", 0),
+                ),
+                field="purchase_price_per_box",
+                minimum=0,
+            )
+        ),
+        "selling_price_per_box": clean_quantity(
+            as_number(
+                payload.get(
+                    "selling_price_per_box",
+                    current.get("selling_price_per_box", 0),
+                ),
+                field="selling_price_per_box",
+                minimum=0,
+            )
+        ),
         "on_hand": clean_quantity(as_number(current.get("on_hand", 0), field="on_hand", minimum=0)),
         "available": clean_quantity(as_number(current.get("available", 0), field="available", minimum=0)),
         "movement_count": int(current.get("movement_count", 0)),
@@ -373,6 +393,9 @@ def _default_product(sku: str, tracking_type: str) -> dict:
         "weight_class": "MEDIUM",
         "unit_weight": 0,
         "unit_volume": 0,
+        "units_per_box": 1,
+        "purchase_price_per_box": 0,
+        "selling_price_per_box": 0,
         "on_hand": 0,
         "available": 0,
         "movement_count": 0,
@@ -479,6 +502,129 @@ def _movement_record(
         "occurred_at": now,
         "created_at": now,
     }
+
+
+def _add_financial_snapshot(
+    movement: dict,
+    *,
+    product: dict,
+    source_unit: dict | None,
+) -> tuple[dict, dict | None]:
+    """Attach immutable price facts and create a simple business history row."""
+    technical_type = movement.get("wms_movement_type", "")
+    price_source = source_unit or product
+    units_per_box = max(
+        1,
+        int(
+            price_source.get(
+                "units_per_box",
+                product.get("units_per_box", 1),
+            )
+            or 1
+        ),
+    )
+    purchase_per_box = float(
+        price_source.get(
+            "purchase_price_per_box",
+            product.get("purchase_price_per_box", 0),
+        )
+        or 0
+    )
+    selling_per_box = float(
+        price_source.get(
+            "selling_price_per_box",
+            product.get("selling_price_per_box", 0),
+        )
+        or 0
+    )
+    quantity = float(movement.get("quantity", 0) or 0)
+    box_count = quantity / units_per_box
+    purchase_total = box_count * purchase_per_box
+    selling_total = box_count * selling_per_box
+    gross_profit = selling_total - purchase_total
+    margin_percent = (
+        (selling_per_box - purchase_per_box) / selling_per_box * 100
+        if selling_per_box > 0
+        else 0
+    )
+
+    movement = {
+        **movement,
+        "units_per_box": units_per_box,
+        "box_count": clean_quantity(box_count),
+        "purchase_price_per_box": clean_quantity(purchase_per_box),
+        "selling_price_per_box": clean_quantity(selling_per_box),
+        "purchase_price_per_unit": clean_quantity(purchase_per_box / units_per_box),
+        "selling_price_per_unit": clean_quantity(selling_per_box / units_per_box),
+        "margin_percent": round(margin_percent, 2),
+    }
+
+    if technical_type == "RECEIVE":
+        inventory_value_effect = purchase_total
+        sales_effect = 0
+        cost_effect = 0
+        profit_effect = 0
+    elif technical_type == "SHIP":
+        inventory_value_effect = -purchase_total
+        sales_effect = selling_total
+        cost_effect = purchase_total
+        profit_effect = gross_profit
+    elif technical_type == "RETURN":
+        inventory_value_effect = purchase_total
+        sales_effect = -selling_total
+        cost_effect = -purchase_total
+        profit_effect = -gross_profit
+    else:
+        inventory_value_effect = 0
+        sales_effect = 0
+        cost_effect = 0
+        profit_effect = 0
+
+    movement.update(
+        {
+            "inventory_value_effect": clean_quantity(inventory_value_effect),
+            "sales_effect": clean_quantity(sales_effect),
+            "cost_effect": clean_quantity(cost_effect),
+            "profit_effect": clean_quantity(profit_effect),
+            "balance_after": clean_quantity(product.get("on_hand", 0)),
+        }
+    )
+    if technical_type not in {"RECEIVE", "SHIP", "RETURN"}:
+        return movement, None
+
+    operation_type = movement["operation_type"]
+    history = {
+        "history_id": movement["event_id"],
+        "event_id": movement["event_id"],
+        "operation_type": operation_type,
+        "sku": movement["sku"],
+        "unit_id": movement["unit_id"],
+        "quantity": movement["quantity"],
+        "box_count": movement["box_count"],
+        "in_quantity": movement["quantity"] if operation_type == "IN" else 0,
+        "out_quantity": movement["quantity"] if operation_type == "OUT" else 0,
+        "retrieved_quantity": (
+            movement["quantity"] if operation_type == "RETRIEVE" else 0
+        ),
+        "balance_after": movement["balance_after"],
+        "units_per_box": units_per_box,
+        "purchase_price_per_box": movement["purchase_price_per_box"],
+        "selling_price_per_box": movement["selling_price_per_box"],
+        "purchase_price_per_unit": movement["purchase_price_per_unit"],
+        "selling_price_per_unit": movement["selling_price_per_unit"],
+        "inventory_value_effect": movement["inventory_value_effect"],
+        "sales_effect": movement["sales_effect"],
+        "cost_effect": movement["cost_effect"],
+        "profit_effect": movement["profit_effect"],
+        "margin_percent": movement["margin_percent"],
+        "from_location_id": movement.get("from_location_id"),
+        "to_location_id": movement.get("to_location_id"),
+        "operator_id": movement.get("operator_id", ""),
+        "reason": movement.get("reason", ""),
+        "occurred_at": movement["occurred_at"],
+        "created_at": movement["created_at"],
+    }
+    return movement, history
 
 
 def _move_or_split_unit(
@@ -626,6 +772,25 @@ def build_movement_plan(state: dict, command: dict, now: str | None = None) -> d
                     command.get("serial_number", unit.get("serial_number", ""))
                 ).strip(),
                 "parent_unit_id": unit.get("parent_unit_id", ""),
+                "units_per_box": int(product.get("units_per_box", 1) or 1),
+                "purchase_price_per_box": clean_quantity(
+                    float(
+                        unit.get(
+                            "purchase_price_per_box",
+                            product.get("purchase_price_per_box", 0),
+                        )
+                        or 0
+                    )
+                ),
+                "selling_price_per_box": clean_quantity(
+                    float(
+                        unit.get(
+                            "selling_price_per_box",
+                            product.get("selling_price_per_box", 0),
+                        )
+                        or 0
+                    )
+                ),
                 "created_at": unit.get("created_at", now),
                 "updated_at": now,
             }
@@ -841,8 +1006,14 @@ def build_movement_plan(state: dict, command: dict, now: str | None = None) -> d
     else:
         raise DomainError("الحركة غير مدعومة.", code="INVALID_MOVEMENT_TYPE")
 
+    movement, inventory_history = _add_financial_snapshot(
+        movement,
+        product=product,
+        source_unit=source_unit,
+    )
     return {
         "movement": movement,
+        "inventory_history": inventory_history,
         "product": product,
         "unit_updates": unit_updates,
         "location_updates": location_updates,

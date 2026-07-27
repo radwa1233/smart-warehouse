@@ -18,6 +18,8 @@ def encode_product_document(product: dict) -> dict:
         "sku": product["sku"],
         "name": product.get("name", product["sku"]),
         "units_per_box": int(product.get("units_per_box", 1) or 1),
+        "purchase_price_per_box": product.get("purchase_price_per_box", 0),
+        "selling_price_per_box": product.get("selling_price_per_box", 0),
         "safety_stock": product.get("safety_stock", 0),
         "lead_time_days": int(product.get("lead_time_days", 7) or 7),
     }
@@ -73,6 +75,8 @@ def decode_product_document(document: dict | None) -> dict | None:
     product.update(
         {
             "fixed_location_id": product.get("fixed_location_id", ""),
+            "purchase_price_per_box": product.get("purchase_price_per_box", 0),
+            "selling_price_per_box": product.get("selling_price_per_box", 0),
             "tracking_type": system_generated.get("tracking_type", "CONTAINER"),
             "last_container_serial": int(serials.get("last", 0) or 0),
             "generated_label_count": int(serials.get("labels_generated", 0) or 0),
@@ -110,6 +114,7 @@ class WarehouseRepository(Protocol):
     def get_stock_unit(self, unit_id: str) -> dict | None: ...
     def process_movement(self, command: dict) -> dict: ...
     def list_movements(self, limit: int = 50) -> list[dict]: ...
+    def list_inventory_history(self, limit: int = 200) -> list[dict]: ...
     def save_configuration(
         self,
         config: dict,
@@ -139,6 +144,7 @@ class InMemoryWarehouseRepository:
         }
         self.stock_units: dict[str, dict] = {}
         self.movements: dict[str, dict] = {}
+        self.inventory_history: dict[str, dict] = {}
         self.tasks: dict[str, dict] = {}
         self.container_labels: dict[str, dict] = {}
         self.users: dict[str, dict] = {}
@@ -311,6 +317,9 @@ class InMemoryWarehouseRepository:
             for location in plan["location_updates"]:
                 self.locations[location["location_id"]] = copy.deepcopy(location)
             self.movements[event_id] = copy.deepcopy(plan["movement"])
+            history = plan.get("inventory_history")
+            if history:
+                self.inventory_history[history["history_id"]] = copy.deepcopy(history)
             return {
                 "movement": copy.deepcopy(plan["movement"]),
                 "units": copy.deepcopy(plan["unit_updates"]),
@@ -325,6 +334,15 @@ class InMemoryWarehouseRepository:
                 reverse=True,
             )
             return copy.deepcopy(ordered[: max(1, min(limit, 200))])
+
+    def list_inventory_history(self, limit: int = 200) -> list[dict]:
+        with self._lock:
+            ordered = sorted(
+                self.inventory_history.values(),
+                key=lambda item: item.get("occurred_at", ""),
+                reverse=True,
+            )
+            return copy.deepcopy(ordered[: max(1, min(limit, 1000))])
 
     def save_configuration(
         self,
@@ -384,6 +402,7 @@ class FirestoreWarehouseRepository:
         "locations": "locations",
         "stock_units": "stock_units",
         "movements": "movements",
+        "inventory_history": "inventory_history",
         "tasks": "reallocation_tasks",
         "container_labels": "container_labels",
         "users": "users",
@@ -625,6 +644,14 @@ class FirestoreWarehouseRepository:
                 )
             txn.set(product_ref, encode_product_document(plan["product"]))
             txn.set(movement_ref, plan["movement"])
+            history = plan.get("inventory_history")
+            if history:
+                txn.set(
+                    db.collection(collections["inventory_history"]).document(
+                        history["history_id"]
+                    ),
+                    history,
+                )
             return {
                 "movement": plan["movement"],
                 "units": plan["unit_updates"],
@@ -660,6 +687,28 @@ class FirestoreWarehouseRepository:
                 "index on 'occurred_at'. Create the suggested composite index to "
                 "avoid pulling the full collection on every request."
             )
+            return sorted(
+                (doc.to_dict() for doc in collection.stream()),
+                key=lambda item: item.get("occurred_at", ""),
+                reverse=True,
+            )[:size]
+
+    def list_inventory_history(self, limit: int = 200) -> list[dict]:
+        size = max(1, min(limit, 1000))
+        collection = self.db.collection(self.COLLECTIONS["inventory_history"])
+        try:
+            query = collection.order_by(
+                "occurred_at",
+                direction=self.firestore.Query.DESCENDING,
+            ).limit(size)
+            return [doc.to_dict() for doc in query.stream()]
+        except Exception as exc:  # noqa: BLE001
+            message = str(exc).lower()
+            is_missing_index = "index" in message and (
+                "requires an index" in message or "create_composite" in message
+            )
+            if not is_missing_index:
+                raise
             return sorted(
                 (doc.to_dict() for doc in collection.stream()),
                 key=lambda item: item.get("occurred_at", ""),

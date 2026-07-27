@@ -1,5 +1,17 @@
 # Changelog
 
+## v18 - Arabic finance and inventory history
+
+- Added purchase and selling prices per box with automatic per-unit calculations.
+- Snapshots each box price at Box In so later price edits never rewrite old history.
+- Added gross profit, margin, current stock value, expected sales value, and realized profit analytics.
+- Added a compact `inventory_history` Firestore collection for IN, OUT, and RETRIEVE only.
+- Added a visible inventory-history table and financial dashboard.
+- Converted the daily dashboard, settings, products, inventory, and users interface to Arabic RTL.
+- Camera scanning now starts automatically on the operation page and stays active between boxes.
+- Empty warehouses now show that there is not enough operational data instead of a misleading score.
+- Added inventory-history reset coverage and new financial regression tests.
+
 ## Clean Firebase Reset and Clearer Warehouse Numbers
 
 - Added `Reset-Firebase.cmd`, a dry-run-first reset that creates a JSON backup before deleting operational warehouse data.

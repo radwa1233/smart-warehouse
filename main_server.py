@@ -344,7 +344,7 @@ def create_app(repository=None) -> Flask:
                     {
                         "status": "error",
                         "error": "UNTRUSTED_DEVICE",
-                        "message": "Open the dashboard page before signing in.",
+                        "message": "افتح صفحة النظام قبل تسجيل الدخول.",
                     }
                 ), 401
             return None
@@ -364,7 +364,7 @@ def create_app(repository=None) -> Flask:
                     {
                         "status": "error",
                         "error": "UNAUTHENTICATED",
-                        "message": "Sign in to continue.",
+                        "message": "سجل الدخول للمتابعة.",
                     }
                 ), 401
             if admin_access_required() and user.get("role") != "admin":
@@ -372,7 +372,7 @@ def create_app(repository=None) -> Flask:
                     {
                         "status": "error",
                         "error": "FORBIDDEN",
-                        "message": "Administrator access is required.",
+                        "message": "هذه العملية تحتاج صلاحية المدير.",
                     }
                 ), 403
 
@@ -385,7 +385,7 @@ def create_app(repository=None) -> Flask:
                 {
                     "status": "error",
                     "error": "UNAUTHORIZED",
-                    "message": "Refresh the dashboard and try again.",
+                    "message": "حدث صفحة النظام وحاول مرة اخرى.",
                 }
             ), 401
         return None
@@ -409,7 +409,7 @@ def create_app(repository=None) -> Flask:
                 {
                     "status": "error",
                     "error": "NOT_FOUND",
-                    "message": "The requested API route was not found.",
+                    "message": "مسار API المطلوب غير موجود.",
                 }
             ), 404
         return send_from_directory(BASE_DIR / "dashboard", "index.html")
@@ -421,7 +421,7 @@ def create_app(repository=None) -> Flask:
             {
                 "status": "error",
                 "error": "INTERNAL_SERVER_ERROR",
-                "message": "An internal server error occurred. Review the server log.",
+                "message": "حدث خطأ داخلي في السيرفر راجع سجل التشغيل.",
             }
         ), 500
 
@@ -486,7 +486,7 @@ def create_app(repository=None) -> Flask:
                 {
                     "status": "error",
                     "error": "TOO_MANY_LOGIN_ATTEMPTS",
-                    "message": "Too many failed attempts. Try again in a few minutes.",
+                    "message": "محاولات كثيرة غير ناجحة انتظر عدة دقائق ثم حاول مرة اخرى.",
                 }
             ), 429
         user = repo.get_user(username) if username else None
@@ -501,7 +501,7 @@ def create_app(repository=None) -> Flask:
                 {
                     "status": "error",
                     "error": "INVALID_CREDENTIALS",
-                    "message": "Incorrect username or password.",
+                    "message": "اسم المستخدم او كلمة المرور غير صحيح.",
                 }
             ), 401
         login_attempts.pop(remote_address, None)
@@ -532,7 +532,7 @@ def create_app(repository=None) -> Flask:
                 {
                     "status": "error",
                     "error": "UNAUTHENTICATED",
-                    "message": "Sign in to continue.",
+                    "message": "سجل الدخول للمتابعة.",
                 }
             ), 401
         return jsonify({"status": "success", **user})
@@ -545,7 +545,7 @@ def create_app(repository=None) -> Flask:
                 {
                     "status": "error",
                     "error": "FORBIDDEN",
-                    "message": "Administrator access is required.",
+                    "message": "هذه العملية تحتاج صلاحية المدير.",
                 }
             ), 403
         if request.method == "GET":
@@ -560,7 +560,7 @@ def create_app(repository=None) -> Flask:
             return jsonify({"users": visible})
         payload = request.get_json(silent=True)
         if payload is None:
-            raise DomainError("A JSON request body is required.", code="JSON_BODY_REQUIRED")
+            raise DomainError("بيانات JSON مطلوبة.", code="JSON_BODY_REQUIRED")
         username = validate_username(payload.get("username", ""))
         password = validate_password(payload.get("password", ""))
         role = validate_role(payload.get("role", "operator"))
@@ -586,7 +586,7 @@ def create_app(repository=None) -> Flask:
             return jsonify(service.get_settings())
         payload = request.get_json(silent=True)
         if payload is None:
-            raise DomainError("A JSON request body is required.", code="JSON_BODY_REQUIRED")
+            raise DomainError("بيانات JSON مطلوبة.", code="JSON_BODY_REQUIRED")
         return jsonify({"status": "success", **service.change_settings(payload)})
 
     @app.route("/api/products", methods=["GET", "POST"])
@@ -595,7 +595,7 @@ def create_app(repository=None) -> Flask:
             return jsonify({"products": service.list_products()})
         payload = request.get_json(silent=True)
         if payload is None:
-            raise DomainError("A JSON request body is required.", code="JSON_BODY_REQUIRED")
+            raise DomainError("بيانات JSON مطلوبة.", code="JSON_BODY_REQUIRED")
         return jsonify({"status": "success", "product": service.save_product(payload)}), 201
 
     @app.route("/api/locations", methods=["GET", "POST"])
@@ -604,7 +604,7 @@ def create_app(repository=None) -> Flask:
             return jsonify({"locations": service.list_locations()})
         payload = request.get_json(silent=True)
         if payload is None:
-            raise DomainError("A JSON request body is required.", code="JSON_BODY_REQUIRED")
+            raise DomainError("بيانات JSON مطلوبة.", code="JSON_BODY_REQUIRED")
         return jsonify({"status": "success", "location": service.save_location(payload)}), 201
 
     @app.get("/api/stock-units")
@@ -618,11 +618,11 @@ def create_app(repository=None) -> Flask:
             try:
                 parsed_limit = max(1, min(int(limit), 200))
             except ValueError:
-                raise DomainError("limit must be a number.", code="INVALID_LIMIT")
+                raise DomainError("قيمة limit يجب ان تكون رقما.", code="INVALID_LIMIT")
             return jsonify({"movements": repo.list_movements(parsed_limit)})
         payload = request.get_json(silent=True)
         if payload is None:
-            raise DomainError("A JSON request body is required.", code="JSON_BODY_REQUIRED")
+            raise DomainError("بيانات JSON مطلوبة.", code="JSON_BODY_REQUIRED")
         session_user = current_user()
         if session_user:
             # A logged-in dashboard user is authoritative for who performed the
@@ -632,11 +632,24 @@ def create_app(repository=None) -> Flask:
         result = service.create_movement(payload)
         return jsonify(result), (200 if result.get("duplicate") else 201)
 
+    @app.get("/api/inventory-history")
+    def inventory_history():
+        limit = request.args.get("limit", "200")
+        try:
+            parsed_limit = max(1, min(int(limit), 1000))
+        except ValueError:
+            raise DomainError("قيمة limit يجب أن تكون رقمًا.", code="INVALID_LIMIT")
+        return jsonify(
+            {
+                "inventory_history": repo.list_inventory_history(parsed_limit),
+            }
+        )
+
     @app.post("/api/simple-operations")
     def simple_operations():
         payload = request.get_json(silent=True)
         if payload is None:
-            raise DomainError("A JSON request body is required.", code="JSON_BODY_REQUIRED")
+            raise DomainError("بيانات JSON مطلوبة.", code="JSON_BODY_REQUIRED")
         session_user = current_user()
         if session_user:
             payload = {**payload, "operator_id": session_user["username"]}
@@ -721,7 +734,7 @@ def create_app(repository=None) -> Flask:
     def qr_batch():
         payload = request.get_json(silent=True)
         if payload is None:
-            raise DomainError("A JSON request body is required.", code="JSON_BODY_REQUIRED")
+            raise DomainError("بيانات JSON مطلوبة.", code="JSON_BODY_REQUIRED")
         batch = service.generate_container_qr_batch(
             payload.get("sku", ""),
             payload.get("count"),
@@ -754,7 +767,7 @@ def create_app(repository=None) -> Flask:
         return jsonify(
             {
                 "status": "resolved",
-                "message": "QR resolved. Send an explicit movement to /api/movements.",
+                "message": "تمت قراءة QR وارسل الحركة المطلوبة الى /api/movements.",
                 "deprecated_auto_toggle": True,
                 **resolved,
             }
