@@ -245,6 +245,13 @@ class WarehouseApiTests(unittest.TestCase):
             with self.client.get(path) as asset_response:
                 self.assertEqual(asset_response.status_code, 200)
 
+    def test_vercel_entrypoint_serves_login_page_before_user_authentication(self) -> None:
+        """`vercel.json` rewrites the public URL to `/api/index`."""
+        response = self.client.get("/api/index")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Smart Warehouse", response.data)
+        self.assertIn(b"login-screen", response.data)
+
     def test_health_and_dashboard_schema(self) -> None:
         health = self.client.get("/api/health")
         self.assertEqual(health.status_code, 200)
