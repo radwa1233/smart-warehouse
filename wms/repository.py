@@ -223,7 +223,6 @@ class WarehouseRepository(Protocol):
     def get_location(self, location_id: str) -> dict | None: ...
     def save_location(self, location: dict) -> dict: ...
     def save_locations(self, locations: list[dict]) -> list[dict]: ...
-    def save_config_and_locations(self, config: dict, locations: list[dict]) -> dict: ...
     def list_stock_units(self) -> list[dict]: ...
     def get_stock_unit(self, unit_id: str) -> dict | None: ...
     def process_movement(self, command: dict) -> dict: ...
@@ -373,14 +372,6 @@ class InMemoryWarehouseRepository:
             for location in locations:
                 self.locations[location["location_id"]] = copy.deepcopy(location)
             return copy.deepcopy(locations)
-
-    def save_config_and_locations(self, config: dict, locations: list[dict]) -> dict:
-        """Persist a small configuration migration without touching tasks."""
-        with self._lock:
-            for location in locations:
-                self.locations[location["location_id"]] = copy.deepcopy(location)
-            self.config = copy.deepcopy(config)
-            return copy.deepcopy(self.config)
 
     def list_stock_units(self) -> list[dict]:
         with self._lock:
@@ -701,22 +692,6 @@ class FirestoreWarehouseRepository:
         )
         return locations
 
-    def save_config_and_locations(self, config: dict, locations: list[dict]) -> dict:
-        """Atomically batch a one-time configuration/location migration.
-
-        Unlike save_configuration(), this intentionally leaves reallocation
-        tasks untouched.
-        """
-        operations: list[tuple[str, object, dict]] = []
-        collection = self.db.collection(self.COLLECTIONS["locations"])
-        for location in locations:
-            operations.append(
-                ("set", collection.document(location["location_id"]), location)
-            )
-        operations.append(("set", self._config_ref(), config))
-        self._commit_operations(operations)
-        return config
-
     def list_stock_units(self) -> list[dict]:
         return sorted(
             (doc.to_dict() for doc in self.db.collection(self.COLLECTIONS["stock_units"]).stream()),
@@ -973,18 +948,7 @@ class FirestoreWarehouseRepository:
 
 
 def create_repository_from_environment() -> WarehouseRepository:
-    configured_backend = os.getenv("WMS_BACKEND", "").strip().lower()
-    has_firebase_credentials = any(
-        os.getenv(name, "").strip()
-        for name in (
-            "FIREBASE_SERVICE_ACCOUNT_BASE64",
-            "FIREBASE_SERVICE_ACCOUNT_JSON",
-            "FIREBASE_SERVICE_ACCOUNT",
-        )
-    )
-    backend = configured_backend or (
-        "firebase" if has_firebase_credentials else "memory"
-    )
+    backend = os.getenv("WMS_BACKEND", "memory").strip().lower()
     if backend == "memory":
         return InMemoryWarehouseRepository()
     if backend != "firebase":
@@ -994,9 +958,8 @@ def create_repository_from_environment() -> WarehouseRepository:
     from firebase_admin import credentials, firestore
 
     if not firebase_admin._apps:
-        service_account_value = os.getenv("FIREBASE_SERVICE_ACCOUNT", "").strip()
+        service_account_path = os.getenv("FIREBASE_SERVICE_ACCOUNT", "").strip()
         service_account_base64 = os.getenv("FIREBASE_SERVICE_ACCOUNT_BASE64", "").strip()
-        service_account_json = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
         if service_account_base64:
             try:
                 service_account_json = base64.b64decode(service_account_base64, validate=True).decode("utf-8")
@@ -1004,20 +967,8 @@ def create_repository_from_environment() -> WarehouseRepository:
             except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as error:
                 raise RuntimeError("FIREBASE_SERVICE_ACCOUNT_BASE64 is not a valid Firebase service account.") from error
             firebase_admin.initialize_app(credentials.Certificate(service_account_data))
-        elif service_account_json:
-            try:
-                service_account_data = json.loads(service_account_json)
-            except json.JSONDecodeError as error:
-                raise RuntimeError("FIREBASE_SERVICE_ACCOUNT_JSON is not valid JSON.") from error
-            firebase_admin.initialize_app(credentials.Certificate(service_account_data))
-        elif service_account_value.startswith("{"):
-            try:
-                service_account_data = json.loads(service_account_value)
-            except json.JSONDecodeError as error:
-                raise RuntimeError("FIREBASE_SERVICE_ACCOUNT contains invalid JSON.") from error
-            firebase_admin.initialize_app(credentials.Certificate(service_account_data))
-        elif service_account_value:
-            firebase_admin.initialize_app(credentials.Certificate(service_account_value))
+        elif service_account_path:
+            firebase_admin.initialize_app(credentials.Certificate(service_account_path))
         else:
             firebase_admin.initialize_app(credentials.ApplicationDefault())
     return FirestoreWarehouseRepository(firestore.client(), firestore)

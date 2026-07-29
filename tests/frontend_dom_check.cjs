@@ -226,16 +226,6 @@ const responses = {
     },
 };
 
-responses["/api/dashboard"].records = {
-    products: responses["/api/products"].products,
-    locations: responses["/api/locations"].locations,
-    stock_units: responses["/api/stock-units"].stock_units,
-    inventory_history: responses["/api/inventory-history"].inventory_history,
-};
-responses["/api/dashboard"].recent_inventory_history = (
-    responses["/api/inventory-history"].inventory_history
-);
-
 function jsonResponse(payload, status = 200) {
     return {
         ok: status >= 200 && status < 300,
@@ -380,21 +370,6 @@ async function run() {
     assert.ok(window.document.querySelector("#login-screen").classList.contains("hidden"));
     assert.ok(!window.document.querySelector("#app-shell").classList.contains("hidden"));
     assert.equal(window.document.querySelector("#current-username").textContent, "admin");
-    assert.ok(
-        fetchCalls.some(
-            (call) => call.pathname === "/api/dashboard" && call.method === "GET",
-        ),
-    );
-    assert.equal(
-        fetchCalls.some((call) => [
-            "/api/health",
-            "/api/products",
-            "/api/locations",
-            "/api/stock-units",
-            "/api/inventory-history",
-        ].includes(call.pathname) && call.method === "GET"),
-        false,
-    );
     assert.equal(window.document.querySelectorAll(".nav-item").length, 5);
     assert.equal(window.document.querySelectorAll(".nav-item.hidden").length, 0);
     assert.equal(window.document.querySelectorAll(".operation-card").length, 3);
@@ -414,7 +389,7 @@ async function run() {
     assert.equal(window.document.querySelector("#analytics-space").textContent, "٨%");
     assert.equal(
         window.document.querySelector("#analytics-space-detail").textContent,
-        "٨ صندوق من اجمالي سعة الاماكن المسجلة ١٠٠ صندوق",
+        "٨ قطعة من اجمالي سعة الاماكن المسجلة ١٠٠ قطعة",
     );
     assert.equal(window.document.querySelector("#analytics-placement-detail").textContent.includes("١ من ١"), true);
     assert.equal(window.document.querySelector("#analytics-inventory").textContent, "٠ / ١");
@@ -422,8 +397,8 @@ async function run() {
         window.document.querySelector("#analytics-inventory").closest(".analytics-card").textContent,
         /منتجات قربت تخلص/,
     );
-    assert.equal(window.document.querySelector("#calculation-total-units").textContent, "٨ قطعة = ٨ قطعة متاحة");
-    assert.equal(window.document.querySelector("#calculation-capacity").textContent, "٨ صندوق ÷ ١٠٠ صندوق = ٨%");
+    assert.equal(window.document.querySelector("#calculation-total-units").textContent, "٨ قطعة = ٨ قطعة في اماكن التخزين");
+    assert.equal(window.document.querySelector("#calculation-capacity").textContent, "٨ ÷ ١٠٠ = ٨%");
     assert.equal(window.document.querySelector("#intelligence-score"), null);
     assert.equal(window.document.querySelector(".analytics-details"), null);
     assert.equal(window.document.querySelectorAll("#traffic-guidance-list .traffic-guidance-card").length, 1);
@@ -518,7 +493,7 @@ async function run() {
     );
     assert.equal(JSON.parse(locationSave.body).location_id, "LOC-A-1");
     assert.equal(JSON.parse(locationSave.body).capacity_units, 120);
-    assert.match(window.document.querySelector("#locations-table-body").textContent, /٨ من ١٢٠ صندوق/);
+    assert.match(window.document.querySelector("#locations-table-body").textContent, /٨ من ١٢٠ قطعة/);
     assert.equal(window.document.querySelectorAll("#recommendations-list .recommendation-card").length, 1);
     assert.equal(window.document.querySelectorAll(".report-actions a").length, 2);
     assert.equal(window.document.querySelectorAll("#stock-units-table-body tr").length, 1);
@@ -572,7 +547,7 @@ async function run() {
         /Build your warehouse layout/,
     );
     assert.equal(window.document.querySelector("#stat-on-hand").textContent, "8");
-    assert.match(window.document.querySelector("#stat-on-hand-detail").textContent, /1 boxes in warehouse · 8 total units/);
+    assert.match(window.document.querySelector("#stat-on-hand-detail").textContent, /8 units in storage locations/);
     assert.match(
         window.document.querySelector("#analytics-inventory").closest(".analytics-card").textContent,
         /Products close to running out/,
@@ -620,44 +595,9 @@ async function run() {
             (call) => call.pathname === "/api/simple-operations" && call.method === "POST",
         ),
     );
-    const scanOperation = fetchCalls.findLast(
-        (call) => call.pathname === "/api/simple-operations" && call.method === "POST",
-    );
-    assert.equal(JSON.parse(scanOperation.body).source, "MANUAL_SCANNER");
     assert.match(
         window.document.querySelector("#operation-result").textContent,
         /Box received and stored automatically/,
-    );
-
-    let cameraSuccess = null;
-    window.Html5QrcodeSupportedFormats = { QR_CODE: "QR_CODE" };
-    window.Html5Qrcode = class {
-        async start(_camera, _config, onSuccess) {
-            cameraSuccess = onSuccess;
-        }
-
-        pause() {}
-
-        async stop() {}
-
-        clear() {}
-    };
-    window.document.querySelector('[data-view="dashboard"]').click();
-    window.document.querySelector('[data-operation="IN"]').click();
-    await waitForUi(180);
-    assert.equal(typeof cameraSuccess, "function");
-    const operationsBeforeCamera = fetchCalls.filter(
-        (call) => call.pathname === "/api/simple-operations" && call.method === "POST",
-    ).length;
-    await cameraSuccess("SIGNED-QR-FROM-CAMERA");
-    await waitForUi(80);
-    const cameraOperations = fetchCalls.filter(
-        (call) => call.pathname === "/api/simple-operations" && call.method === "POST",
-    );
-    assert.equal(cameraOperations.length, operationsBeforeCamera + 1);
-    assert.equal(
-        JSON.parse(cameraOperations.at(-1).body).source,
-        "CAMERA",
     );
 
     window.document.querySelector('[data-view="settings"]').click();

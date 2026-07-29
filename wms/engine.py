@@ -24,7 +24,6 @@ NON_EMPTY_STATUSES = {
     "PICKED",
     "QUARANTINE",
 }
-BOX_CAPACITY_TRACKING_TYPES = {"CONTAINER", "SERIAL"}
 
 
 def utc_now_iso() -> str:
@@ -58,65 +57,6 @@ def as_number(value, *, field: str, minimum: float | None = None) -> float:
 def clean_quantity(value: float) -> int | float:
     rounded = round(float(value), 4)
     return int(rounded) if rounded.is_integer() else rounded
-
-
-def location_capacity_footprint(
-    tracking_type: str | None,
-    quantity: float | int | None,
-) -> float:
-    """Return how much physical location capacity an inventory unit consumes.
-
-    Product quantities are still stored as pieces.  Location capacity, however,
-    is a count of physical boxes/containers for container-tracked inventory.
-    This keeps a box containing 12 pieces equal to *one* occupied place.
-    Quantity- and lot-tracked inventory continue to consume their numeric
-    quantity because they are not represented by one physical container.
-    """
-
-    parsed_quantity = float(quantity or 0)
-    if parsed_quantity <= 0:
-        return 0.0
-    normalized_tracking = str(tracking_type or "CONTAINER").strip().upper()
-    if normalized_tracking in BOX_CAPACITY_TRACKING_TYPES:
-        return 1.0
-    return parsed_quantity
-
-
-def location_occupancy_for_unit(unit: dict | None) -> float:
-    if not unit:
-        return 0.0
-    return location_capacity_footprint(
-        unit.get("tracking_type", "CONTAINER"),
-        unit.get("quantity", 0),
-    )
-
-
-def _move_occupancy_deltas(source_unit: dict, quantity: float) -> tuple[float, float]:
-    """Return source/destination capacity deltas for a move or pick.
-
-    A whole container moves one occupied box from A to B.  A partial split
-    leaves the original box in A and creates one new box in B, so only B gains
-    one occupied place.  Non-container tracking keeps the legacy quantity
-    semantics.
-    """
-
-    tracking_type = str(source_unit.get("tracking_type", "CONTAINER")).upper()
-    source_quantity = float(source_unit.get("quantity", 0) or 0)
-    if tracking_type in BOX_CAPACITY_TRACKING_TYPES:
-        whole_unit = quantity >= source_quantity - 0.0001
-        return (-1.0 if whole_unit else 0.0, 1.0)
-    return (-quantity, quantity)
-
-
-def _quantity_change_occupancy_delta(
-    tracking_type: str | None,
-    old_quantity: float,
-    new_quantity: float,
-) -> float:
-    normalized_tracking = str(tracking_type or "CONTAINER").strip().upper()
-    if normalized_tracking in BOX_CAPACITY_TRACKING_TYPES:
-        return float(int(new_quantity > 0.0001) - int(old_quantity > 0.0001))
-    return new_quantity - old_quantity
 
 
 def positive_integer(value, *, field: str, maximum: int | None = None) -> int:
@@ -909,10 +849,9 @@ def build_movement_plan(state: dict, command: dict, now: str | None = None) -> d
         product = product or _default_product(sku, tracking_type)
         unit_weight = float(product.get("unit_weight", 0) or 0)
         unit_volume = float(product.get("unit_volume", 0) or 0)
-        occupancy_delta = location_capacity_footprint(tracking_type, quantity)
         destination_location = _change_location_usage(
             destination_location,
-            occupancy_delta,
+            quantity,
             enforce_capacity,
             weight_delta=unit_weight * quantity,
             volume_delta=unit_volume * quantity,
@@ -1022,20 +961,16 @@ def build_movement_plan(state: dict, command: dict, now: str | None = None) -> d
 
         unit_weight = float(product.get("unit_weight", 0) or 0)
         unit_volume = float(product.get("unit_volume", 0) or 0)
-        source_occupancy_delta, destination_occupancy_delta = _move_occupancy_deltas(
-            source_unit,
-            quantity,
-        )
         source_location = _change_location_usage(
             source_location,
-            source_occupancy_delta,
+            -quantity,
             enforce_capacity=False,
             weight_delta=-(unit_weight * quantity),
             volume_delta=-(unit_volume * quantity),
         )
         destination_location = _change_location_usage(
             destination_location,
-            destination_occupancy_delta,
+            quantity,
             enforce_capacity,
             weight_delta=unit_weight * quantity,
             volume_delta=unit_volume * quantity,
@@ -1072,7 +1007,7 @@ def build_movement_plan(state: dict, command: dict, now: str | None = None) -> d
         if not source_unit or not source_location:
             raise DomainError("وحدة المخزون أو موقعها غير موجود.", code="STOCK_UNIT_NOT_FOUND", status_code=404)
         source_status = source_unit.get("status")
-        if source_status not in NON_EMPTY_STATUSES:
+        if source_status not in {"PICKED", "AVAILABLE"}:
             raise DomainError("حالة الوحدة لا تسمح بالشحن.", code="UNIT_NOT_SHIPPABLE")
         quantity = as_number(command.get("quantity"), field="quantity", minimum=0.0001)
         source_quantity = as_number(source_unit.get("quantity"), field="source_quantity", minimum=0)
@@ -1087,14 +1022,9 @@ def build_movement_plan(state: dict, command: dict, now: str | None = None) -> d
         product = product or _default_product(sku, source_unit.get("tracking_type", "CONTAINER"))
         unit_weight = float(product.get("unit_weight", 0) or 0)
         unit_volume = float(product.get("unit_volume", 0) or 0)
-        occupancy_delta = _quantity_change_occupancy_delta(
-            source_unit.get("tracking_type", "CONTAINER"),
-            source_quantity,
-            source_quantity - quantity,
-        )
         source_location = _change_location_usage(
             source_location,
-            occupancy_delta,
+            -quantity,
             enforce_capacity=False,
             weight_delta=-(unit_weight * quantity),
             volume_delta=-(unit_volume * quantity),
@@ -1151,14 +1081,9 @@ def build_movement_plan(state: dict, command: dict, now: str | None = None) -> d
         product = product or _default_product(sku, source_unit.get("tracking_type", "CONTAINER"))
         unit_weight = float(product.get("unit_weight", 0) or 0)
         unit_volume = float(product.get("unit_volume", 0) or 0)
-        occupancy_delta = _quantity_change_occupancy_delta(
-            source_unit.get("tracking_type", "CONTAINER"),
-            old_quantity,
-            new_quantity,
-        )
         source_location = _change_location_usage(
             source_location,
-            occupancy_delta,
+            delta,
             enforce_capacity,
             weight_delta=unit_weight * delta,
             volume_delta=unit_volume * delta,
@@ -1209,14 +1134,10 @@ def _remaining_capacity(location: dict) -> float:
     return capacity - float(location.get("current_units", 0) or 0)
 
 
-def location_can_fit(config: dict, product: dict, unit: dict, location: dict) -> bool:
+def _location_can_fit(config: dict, product: dict, unit: dict, location: dict) -> bool:
     quantity = float(unit.get("quantity", 0) or 0)
-    capacity_footprint = location_occupancy_for_unit(unit)
     rules = config.get("capacity_rules", {})
-    if (
-        rules.get("enforce_units", True)
-        and _remaining_capacity(location) < capacity_footprint - 0.0001
-    ):
+    if rules.get("enforce_units", True) and _remaining_capacity(location) < quantity:
         return False
     if rules.get("enforce_weight", False):
         capacity = float(location.get("capacity_weight", 0) or 0)
@@ -1241,7 +1162,7 @@ def suggest_location(config: dict, product: dict, unit: dict, locations: list[di
         for location in locations
         if location.get("active", True)
         and location.get("location_type") == "STORAGE"
-        and location_can_fit(config, product, unit, location)
+        and _location_can_fit(config, product, unit, location)
     ]
     if not candidates:
         return None
@@ -1441,14 +1362,13 @@ def build_reallocation(
             }
         )
         quantity = float(unit.get("quantity", 0) or 0)
-        capacity_footprint = location_occupancy_for_unit(unit)
         unit_weight = float(product.get("unit_weight", 0) or 0)
         unit_volume = float(product.get("unit_volume", 0) or 0)
         source = projected_locations.get(unit.get("location_id"))
         if source:
             source["current_units"] = max(
                 0,
-                float(source.get("current_units", 0) or 0) - capacity_footprint,
+                float(source.get("current_units", 0) or 0) - quantity,
             )
             source["current_weight"] = max(
                 0,
@@ -1460,7 +1380,7 @@ def build_reallocation(
             )
         projected_target = projected_locations[target["location_id"]]
         projected_target["current_units"] = (
-            float(projected_target.get("current_units", 0) or 0) + capacity_footprint
+            float(projected_target.get("current_units", 0) or 0) + quantity
         )
         projected_target["current_weight"] = (
             float(projected_target.get("current_weight", 0) or 0) + unit_weight * quantity

@@ -796,18 +796,6 @@ tbody tr:hover { background: #fbfcfe; }
     border-color: #7e98eb;
     box-shadow: 0 0 0 3px #edf2ff;
 }
-.field-help {
-    color: var(--muted);
-    font-size: 11px;
-    line-height: 1.6;
-}
-.operation-location-field {
-    margin-bottom: 14px;
-    padding: 13px;
-    border: 1px solid #dce5f2;
-    border-radius: 12px;
-    background: #f8faff;
-}
 .camera-row {
     display: flex;
     align-items: center;
@@ -818,12 +806,6 @@ tbody tr:hover { background: #fbfcfe; }
     font-size: 12px;
 }
 .reader { min-height: 70px; overflow: hidden; border-radius: 13px; background: #f6f8fb; }
-.reader video {
-    display: block;
-    width: 100% !important;
-    max-height: 420px;
-    object-fit: cover;
-}
 .scan-hint { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height: 1.7; }
 .operation-placeholder {
     display: grid;

@@ -254,12 +254,6 @@ def create_app(repository=None) -> Flask:
     _require_api_key_in_production()
     repo = repository or create_repository_from_environment()
     service = WarehouseService(repo, _create_qr_codec())
-    capacity_migration = service.ensure_box_capacity_accounting()
-    if capacity_migration.get("migrated"):
-        LOGGER.info(
-            "Rebuilt location occupancy for box-based capacity across %s locations.",
-            capacity_migration.get("location_count", 0),
-        )
     app.extensions["warehouse_service"] = service
     user_serializer = _create_user_session_serializer()
     _bootstrap_admin_user(repo)
@@ -339,11 +333,7 @@ def create_app(repository=None) -> Flask:
         if not request.path.startswith("/api/"):
             return None
 
-        # Vercel rewrites the public site URL to its Python entry point.  That
-        # entry point must remain public so it can render the login screen and
-        # create the short-lived dashboard bootstrap cookie; it is not an API
-        # endpoint that returns warehouse data.
-        if request.path in {"/api/index", "/api/health", "/api/auth/status"}:
+        if request.path in {"/api/health", "/api/auth/status"}:
             return None
 
         expected = os.getenv("WMS_API_KEY", "").strip()
@@ -680,12 +670,7 @@ def create_app(repository=None) -> Flask:
 
     @app.get("/api/dashboard")
     def dashboard_data():
-        include_records = request.args.get("include_records", "").strip().lower() in {
-            "1",
-            "true",
-            "yes",
-        }
-        return jsonify(service.dashboard(include_records=include_records))
+        return jsonify(service.dashboard())
 
     @app.get("/api/reports/warehouse.pdf")
     def warehouse_pdf_report():
@@ -801,7 +786,8 @@ def create_app(repository=None) -> Flask:
             }
         )
 
-    def dashboard_response():
+    @app.get("/")
+    def dashboard_page():
         response = send_from_directory(BASE_DIR / "dashboard", "index.html")
         expected = os.getenv("WMS_API_KEY", "").strip()
         # This is a same-origin dashboard bootstrap cookie, not the equipment
@@ -820,15 +806,6 @@ def create_app(repository=None) -> Flask:
                 path="/",
             )
         return response
-
-    @app.get("/")
-    def dashboard_page():
-        return dashboard_response()
-
-    @app.get("/api/index")
-    def vercel_dashboard_entry():
-        """Serve the dashboard when Vercel rewrites `/` to `/api/index`."""
-        return dashboard_response()
 
     @app.get("/dashboard/<path:filename>")
     def dashboard_assets(filename: str):

@@ -14,25 +14,12 @@ const state = {
     activeOperation: "IN",
     scanned: null,
     scanner: null,
-    scannerStarting: false,
     scannerBusy: false,
-    scannerSession: 0,
-    activeVisibleScan: "",
-    lastScanSeenAt: 0,
-    scanReleaseTimer: null,
-    scanCycleOperationId: "",
-    scanSource: "",
+    lastScanValue: "",
+    lastScanAt: 0,
     refreshInFlight: false,
-    lastRefreshAt: 0,
     relocationUnitId: "",
 };
-
-const REFRESH_POLICY = {
-    minimumAgeMs: 2 * 60 * 1000,
-    resumeAfterMs: 5 * 60 * 1000,
-    backgroundIntervalMs: 15 * 60 * 1000,
-};
-const DATA_CHANGED_STORAGE_KEY = "wms-data-changed-at";
 
 const operations = {
     IN: {
@@ -40,7 +27,7 @@ const operations = {
         help: "امسح كود الصندوق",
         icon: "↓",
         className: "operation-in",
-        confirm: "تسجيل دخول الصندوق",
+        confirm: "",
     },
     OUT: {
         title: "خروج صندوق",
@@ -81,7 +68,6 @@ const strategyLabels = {
     NEAREST_AVAILABLE: "اقرب مكان متاح",
     ABC_SLOTTING: "حسب حركة البيع والخروج",
     FIXED_SLOTTING: "مكان ثابت لكل منتج",
-    MANUAL: "المكان الذي اخترته",
 };
 
 const statusLabels = {
@@ -109,7 +95,7 @@ const errorMessages = {
     INVALID_QR_SIGNATURE: "كود QR غير صحيح او تم تغييره",
     STOCK_UNIT_NOT_FOUND: "الصندوق غير متاح لهذه العملية حاليا",
     STOCK_UNIT_ALREADY_EXISTS: "الصندوق موجود داخل المخزن بالفعل",
-    UNIT_NOT_SHIPPABLE: "لا يمكن إخراج هذا الصندوق لأنه غير موجود داخل المخزن",
+    UNIT_NOT_SHIPPABLE: "الصندوق غير جاهز للخروج",
     UNIT_ALREADY_OUT: "الصندوق خارج المخزن بالفعل",
     UNIT_NOT_SHIPPED: "يمكن تسجيل المرتجع لصندوق خرج من قبل فقط",
     CONTAINER_QUANTITY_MISMATCH: "كمية الصندوق لا تطابق العدد الثابت المسجل للمنتج",
@@ -128,9 +114,6 @@ const errorMessages = {
     LOCATION_LEVEL_LABEL_TOO_LONG: "اسم الجزء طويل جدا",
     TOO_MANY_GENERATED_LOCATIONS: "عدد الاماكن اكبر من 500 قلل الاعداد",
     RETURN_REASON_REQUIRED: "اكتب سبب المرتجع",
-    LOCATION_CAPACITY_EXCEEDED: "المكان المختار ممتلئ اختر مكانا آخر",
-    INVALID_RELOCATION_DESTINATION: "مكان التخزين المختار غير موجود او غير نشط",
-    RELOCATION_REQUIRES_STORAGE: "اختر مكان تخزين فعليا للصندوق",
 };
 
 function byId(id) {
@@ -187,78 +170,28 @@ function toast(message, type = "success") {
     window.setTimeout(() => item.remove(), 4000);
 }
 
-function wait(milliseconds) {
-    return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
-}
-
-function announceDataChanged() {
-    try {
-        window.localStorage.setItem(DATA_CHANGED_STORAGE_KEY, String(Date.now()));
-    } catch {
-        // Private browsing or a locked-down browser may disable localStorage.
-    }
-}
-
 async function api(path, options = {}) {
-    const { retryTransient = false, ...requestOptions } = options;
-    const headers = new Headers(requestOptions.headers || {});
+    const headers = new Headers(options.headers || {});
     headers.set("Accept", "application/json");
-    let body = requestOptions.body;
+    let body = options.body;
     if (body && typeof body !== "string") {
         headers.set("Content-Type", "application/json");
         body = JSON.stringify(body);
     }
-
-    const method = String(requestOptions.method || "GET").toUpperCase();
-    let requestPath = path;
-    const fetchOptions = { ...requestOptions, headers, body };
-    if (method === "GET") {
-        const separator = requestPath.includes("?") ? "&" : "?";
-        requestPath = `${requestPath}${separator}_refresh=${Date.now()}`;
-        fetchOptions.cache = "no-store";
+    const response = await fetch(path, { ...options, headers, body });
+    let payload;
+    try {
+        payload = await response.json();
+    } catch {
+        payload = {};
     }
-
-    const attempts = retryTransient ? 2 : 1;
-    for (let attempt = 0; attempt < attempts; attempt += 1) {
-        let response;
-        try {
-            response = await fetch(requestPath, fetchOptions);
-        } catch (networkError) {
-            if (attempt + 1 < attempts) {
-                await wait(650);
-                continue;
-            }
-            throw networkError;
-        }
-        let payload;
-        try {
-            payload = await response.json();
-        } catch {
-            payload = {};
-        }
-        if (response.ok) {
-            const cleanPath = path.split("?", 1)[0];
-            if (
-                !["GET", "HEAD"].includes(method)
-                && !["/api/login", "/api/logout"].includes(cleanPath)
-            ) {
-                announceDataChanged();
-            }
-            return payload;
-        }
-        if (
-            attempt + 1 < attempts
-            && [429, 502, 503, 504].includes(response.status)
-        ) {
-            await wait(650);
-            continue;
-        }
+    if (!response.ok) {
         const error = new Error(friendlyError(payload, response.status));
         error.payload = payload;
         error.status = response.status;
         throw error;
     }
-    throw new Error("تعذر الاتصال بالسيرفر حاول مرة اخرى");
+    return payload;
 }
 
 function badge(label, style = "neutral") {
@@ -709,7 +642,7 @@ function renderAnalytics(data) {
     setText("analytics-space", `${number(space.utilization_pct)}%`);
     setText(
         "analytics-space-detail",
-        `${number(space.used)} صندوق من اجمالي سعة الاماكن المسجلة ${number(space.capacity)} صندوق`,
+        `${number(space.used)} قطعة من اجمالي سعة الاماكن المسجلة ${number(space.capacity)} قطعة`,
     );
     setMeter("analytics-space-meter", space.utilization_pct);
     if (!hasOperationalData || Number(space.capacity || 0) <= 0) {
@@ -804,7 +737,7 @@ function renderAnalytics(data) {
 
     const stats = data.stats || {};
     const stockParts = [
-        Number(stats.available || 0) ? `${number(stats.available)} قطعة متاحة` : "",
+        `${number(space.used)} قطعة في اماكن التخزين`,
         Number(stats.receiving || 0) ? `${number(stats.receiving)} في الاستلام` : "",
         Number(stats.quarantine || 0) ? `${number(stats.quarantine)} مرتجع` : "",
         Number(stats.picked || 0) ? `${number(stats.picked)} جاهز للخروج` : "",
@@ -815,7 +748,7 @@ function renderAnalytics(data) {
     );
     setText(
         "calculation-capacity",
-        `${number(space.used)} صندوق ÷ ${number(space.capacity)} صندوق = ${number(space.utilization_pct)}%`,
+        `${number(space.used)} ÷ ${number(space.capacity)} = ${number(space.utilization_pct)}%`,
     );
     setText(
         "calculation-placement",
@@ -856,8 +789,10 @@ function renderDashboard(data) {
     ).length;
     setText("stat-on-hand", number(stats.on_hand));
     const stockDetailParts = [
-        `${number(boxesInStock)} صندوق داخل المخزن`,
-        `${number(stats.on_hand)} قطعة اجمالا`,
+        `${number(data.analytics?.space?.used || 0)} قطعة في اماكن التخزين`,
+        Number(stats.receiving || 0) ? `${number(stats.receiving)} في الاستلام` : "",
+        Number(stats.quarantine || 0) ? `${number(stats.quarantine)} مرتجع` : "",
+        Number(stats.picked || 0) ? `${number(stats.picked)} جاهز للخروج` : "",
     ].filter(Boolean);
     setText("stat-on-hand-detail", stockDetailParts.join(" · ") || "لا توجد قطع داخل المخزن");
     setText("stat-boxes", number(boxesInStock));
@@ -1044,7 +979,7 @@ function renderLocations() {
             editButton.addEventListener("click", () => startLocationEdit(location.location_id));
             return tableRow([
                 storageLocationName(location),
-                `${number(location.current_units)} من ${Number(location.capacity_units) > 0 ? number(location.capacity_units) : "غير محدودة"} صندوق`,
+                `${number(location.current_units)} من ${Number(location.capacity_units) > 0 ? number(location.capacity_units) : "غير محدودة"} قطعة`,
                 locationProximityLabel(location.travel_rank),
                 editButton,
             ]);
@@ -1276,7 +1211,7 @@ async function submitRelocation(event) {
             body: {
                 unit_id: state.relocationUnitId,
                 to_location_id: toLocationId,
-                operation_id: state.scanCycleOperationId || newOperationId(),
+                operation_id: newOperationId(),
                 reason: byId("relocation-reason").value.trim(),
             },
         });
@@ -1284,7 +1219,7 @@ async function submitRelocation(event) {
         resultBox.textContent = `${result.message} الكمية لم تتغير.`;
         resultBox.classList.remove("hidden");
         toast("تم نقل الصندوق", "success");
-        await loadAll({ force: true });
+        await loadAll();
         state.relocationUnitId = "";
         byId("relocation-box-input").value = "";
         byId("relocation-current-location").value = "";
@@ -1413,28 +1348,22 @@ function updateQrProducts() {
     updateQrSummary();
 }
 
-async function loadAll({ force = false } = {}) {
-    if (state.refreshInFlight || !state.appStarted) return false;
-    if (
-        !force
-        && state.dashboard
-        && Date.now() - state.lastRefreshAt < REFRESH_POLICY.minimumAgeMs
-    ) {
-        return true;
-    }
+async function loadAll() {
+    if (state.refreshInFlight || !state.appStarted) return;
     state.refreshInFlight = true;
-    let loaded = false;
     try {
-        const dashboard = await api("/api/dashboard?include_records=1");
-        const records = dashboard.records || {};
-        state.products = records.products || [];
-        state.locations = records.locations || [];
-        state.stockUnits = records.stock_units || [];
-        state.inventoryHistory = (
-            records.inventory_history
-            || dashboard.recent_inventory_history
-            || []
-        );
+        const [, dashboard, products, locations, stockUnits, history] = await Promise.all([
+            api("/api/health"),
+            api("/api/dashboard"),
+            api("/api/products"),
+            api("/api/locations"),
+            api("/api/stock-units"),
+            api("/api/inventory-history?limit=500"),
+        ]);
+        state.products = products.products || [];
+        state.locations = locations.locations || [];
+        state.stockUnits = stockUnits.stock_units || [];
+        state.inventoryHistory = history.inventory_history || [];
         renderDashboard(dashboard);
         updateInventoryLocationOptions();
         updateRelocationLocationOptions();
@@ -1443,36 +1372,14 @@ async function loadAll({ force = false } = {}) {
         renderInventory();
         updateQrProducts();
         updateFixedLocationOptions();
-        state.lastRefreshAt = Date.now();
-        loaded = true;
     } catch (error) {
         if (error.payload?.error === "UNAUTHENTICATED") {
             showLogin("انتهت الجلسة سجل الدخول مرة اخرى");
-        } else {
-            toast(error.message, "error");
+            return;
         }
+        toast(error.message, "error");
     } finally {
         state.refreshInFlight = false;
-    }
-    return loaded;
-}
-
-async function refreshAllFromButton() {
-    const button = byId("refresh-all");
-    if (state.refreshInFlight) {
-        toast("التحديث جار بالفعل", "error");
-        return;
-    }
-
-    const originalText = button.textContent;
-    button.disabled = true;
-    button.textContent = "جار التحديث...";
-    try {
-        const loaded = await loadAll({ force: true });
-        if (loaded) toast("تم تحديث بيانات المخزن", "success");
-    } finally {
-        button.disabled = false;
-        button.textContent = originalText;
     }
 }
 
@@ -1538,7 +1445,7 @@ async function showApplication(user, { authRequired = true } = {}) {
     applyUserPermissions();
     selectOperation("IN", { open: false });
     showView("dashboard");
-    await loadAll({ force: true });
+    await loadAll();
 }
 
 async function initializeAuth() {
@@ -1666,106 +1573,6 @@ function operationEntityQuantity(entity) {
     return Number(entity?.units_per_box || 0);
 }
 
-function operationEntityTrackingType(entity) {
-    return String(entity?.tracking_type || "CONTAINER").trim().toUpperCase();
-}
-
-function operationEntityCapacityFootprint(entity) {
-    const quantity = operationEntityQuantity(entity);
-    if (quantity <= 0) return 0;
-    return ["CONTAINER", "SERIAL"].includes(operationEntityTrackingType(entity))
-        ? 1
-        : quantity;
-}
-
-function locationRemainingBoxes(location) {
-    const capacity = Number(location?.capacity_units || 0);
-    if (capacity <= 0) return Number.POSITIVE_INFINITY;
-    return Math.max(0, capacity - Number(location?.current_units || 0));
-}
-
-function operationLocationCanFit(location, entity) {
-    return locationRemainingBoxes(location) + 0.0001 >= operationEntityCapacityFootprint(entity);
-}
-
-function suggestedOperationLocation(entity, locations) {
-    if (!locations.length) return null;
-    const product = state.products.find((item) => item.sku === entity?.sku) || {};
-    const strategy = state.settings?.allocation_strategy || "DYNAMIC_RANDOM";
-    let candidates = locations.filter((location) => operationLocationCanFit(location, entity));
-    if (!candidates.length) return null;
-
-    if (strategy === "FIXED_SLOTTING") {
-        return candidates.find((location) => location.location_id === product.fixed_location_id) || null;
-    }
-    if (strategy === "ABC_SLOTTING") {
-        const abcClass = product.abc_class || "C";
-        const compatible = candidates.filter((location) => (
-            location.abc_classes || ["A", "B", "C"]
-        ).includes(abcClass));
-        candidates = compatible.length ? compatible : candidates;
-        return [...candidates].sort((left, right) => (
-            Number(left.travel_rank || 999999) - Number(right.travel_rank || 999999)
-        ))[0];
-    }
-    if (strategy === "NEAREST_AVAILABLE") {
-        return [...candidates].sort((left, right) => (
-            Number(left.travel_rank || 999999) - Number(right.travel_rank || 999999)
-        ))[0];
-    }
-    return [...candidates].sort((left, right) => (
-        locationRemainingBoxes(right) - locationRemainingBoxes(left)
-        || Number(left.travel_rank || 999999) - Number(right.travel_rank || 999999)
-    ))[0];
-}
-
-function updateOperationLocationOptions(entity) {
-    const field = byId("operation-location-field");
-    const select = byId("operation-location");
-    const help = byId("operation-location-help");
-    const needsLocation = ["IN", "RETURN"].includes(state.activeOperation);
-    field.classList.toggle("hidden", !needsLocation);
-    if (!needsLocation) {
-        select.replaceChildren();
-        return;
-    }
-
-    const locations = state.locations
-        .filter((location) => location.location_type === "STORAGE" && location.active !== false)
-        .sort((left, right) => (
-            Number(left.travel_rank || 999999) - Number(right.travel_rank || 999999)
-            || storageLocationName(left).localeCompare(storageLocationName(right))
-        ));
-    const suggestion = suggestedOperationLocation(entity, locations);
-    const hasAvailableLocation = locations.some((location) => operationLocationCanFit(location, entity));
-    const automatic = document.createElement("option");
-    automatic.value = "";
-    automatic.textContent = hasAvailableLocation
-        ? "اختيار تلقائي حسب إعدادات المخزن"
-        : "اختيار تلقائي — لا يوجد مكان متاح حاليا";
-
-    const options = locations.map((location) => {
-        const option = document.createElement("option");
-        const used = Number(location.current_units || 0);
-        const capacity = Number(location.capacity_units || 0);
-        const full = !operationLocationCanFit(location, entity);
-        option.value = location.location_id;
-        option.disabled = full;
-        const capacityText = capacity > 0
-            ? `${number(used)} من ${number(capacity)} صندوق`
-            : `${number(used)} صندوق — سعة غير محدودة`;
-        option.textContent = `${storageLocationName(location)} — ${capacityText}${full ? " — ممتلئ" : ""}`;
-        return option;
-    });
-    select.replaceChildren(automatic, ...options);
-    if (suggestion) select.value = suggestion.location_id;
-    help.textContent = suggestion
-        ? `المكان المقترح محدد تلقائيا ويمكنك تغييره. الصندوق يشغل مكانا واحدا مهما كان بداخله ${number(operationEntityQuantity(entity))} قطعة.`
-        : (hasAvailableLocation
-            ? `اختر المكان الذي تريده. الصندوق يشغل مكانا واحدا مهما كان بداخله ${number(operationEntityQuantity(entity))} قطعة.`
-            : "لا يوجد مكان به سعة كافية حاليا. يمكن تسجيل الصندوق في الاستلام ثم نقله لاحقا.");
-}
-
 function validateScannedBox(entity) {
     const status = entity?.status;
     if (state.activeOperation === "IN" && status !== "GENERATED") {
@@ -1773,13 +1580,10 @@ function validateScannedBox(entity) {
             ? "هذا الصندوق خارج المخزن استخدم المرتجع وسجل السبب"
             : "هذا الصندوق داخل المخزن بالفعل";
     }
-    if (state.activeOperation === "OUT") {
-        if (status === "SHIPPED" || status === "EMPTY" || operationEntityQuantity(entity) <= 0) {
-            return "هذا الصندوق خارج المخزن بالفعل";
-        }
-        if (status === "GENERATED") {
-            return "هذا الصندوق لم يدخل المخزن بعد";
-        }
+    if (state.activeOperation === "OUT" && !["AVAILABLE", "PICKED"].includes(status)) {
+        return status === "SHIPPED"
+            ? "هذا الصندوق خارج المخزن بالفعل"
+            : "هذا الصندوق غير جاهز للخروج";
     }
     if (state.activeOperation === "RETURN" && status !== "SHIPPED") {
         return "هذا الصندوق داخل المخزن بالفعل";
@@ -1789,20 +1593,16 @@ function validateScannedBox(entity) {
 
 function resetOperation({ keepResult = false } = {}) {
     state.scanned = null;
-    state.scanSource = "";
     byId("scan-input").value = "";
     byId("retrieve-reason").value = "";
     byId("operation-placeholder").classList.remove("hidden");
     byId("operation-details").classList.add("hidden");
-    byId("operation-location-field").classList.add("hidden");
-    byId("operation-location").replaceChildren();
     if (!keepResult) byId("operation-result").classList.add("hidden");
     const button = byId("confirm-operation");
-    const needsConfirmation = ["IN", "RETURN"].includes(state.activeOperation);
+    const needsConfirmation = state.activeOperation === "RETURN";
     button.classList.toggle("hidden", !needsConfirmation);
     button.disabled = false;
     button.textContent = operations[state.activeOperation].confirm;
-    updateScannerButtons();
 }
 
 function selectOperation(operationType, { open = true } = {}) {
@@ -1843,7 +1643,6 @@ function renderActiveOperationLanguage() {
     setText("scan-quantity", `${number(quantity)} قطعة`);
     setText("scan-status", statusLabels[entity.status] || entity.status || "غير معروف");
     setText("scan-location", entity.location_id || "لم يحدد بعد");
-    updateOperationLocationOptions(entity);
 }
 
 function showOperationError(message) {
@@ -1875,22 +1674,18 @@ function applyScannedBox(result) {
     setText("scan-quantity", `${number(quantity)} قطعة`);
     setText("scan-status", statusLabels[entity.status] || entity.status || "غير معروف");
     setText("scan-location", entity.location_id || "لم يحدد بعد");
-    updateOperationLocationOptions(entity);
     byId("operation-placeholder").classList.add("hidden");
     byId("operation-details").classList.remove("hidden");
     byId("operation-result").classList.add("hidden");
     const button = byId("confirm-operation");
-    const needsConfirmation = ["IN", "RETURN"].includes(state.activeOperation);
+    const needsConfirmation = state.activeOperation === "RETURN";
     button.classList.toggle("hidden", !needsConfirmation);
     button.disabled = false;
     button.textContent = operations[state.activeOperation].confirm;
     return true;
 }
 
-async function resolveScanValue(
-    value,
-    { autoCommit = false, source = "MANUAL_SCANNER" } = {},
-) {
+async function resolveScanValue(value) {
     const normalized = String(value || "").trim();
     if (!normalized) {
         showOperationError("امسح QR او اكتب كود الصندوق اولا");
@@ -1900,17 +1695,9 @@ async function resolveScanValue(
         const result = await api("/api/scan/resolve", {
             method: "POST",
             body: { qr_code: normalized },
-            retryTransient: true,
         });
         const accepted = applyScannedBox(result);
-        if (accepted) state.scanSource = source;
-        if (
-            accepted
-            && (
-                state.activeOperation === "OUT"
-                || (autoCommit && state.activeOperation === "IN")
-            )
-        ) {
+        if (accepted && state.activeOperation !== "RETURN") {
             await confirmOperation();
         }
         return accepted;
@@ -1922,10 +1709,7 @@ async function resolveScanValue(
 
 async function submitScan(event) {
     event.preventDefault();
-    const resolved = await resolveScanValue(
-        byId("scan-input").value,
-        { source: "MANUAL_SCANNER" },
-    );
+    const resolved = await resolveScanValue(byId("scan-input").value);
     if (resolved) byId("scan-input").value = "";
 }
 
@@ -1943,13 +1727,8 @@ async function confirmOperation() {
     const body = {
         operation_type: state.activeOperation,
         unit_id: state.scanned.entity_id,
-        operation_id: state.scanCycleOperationId || newOperationId(),
-        source: state.scanSource || "DASHBOARD",
+        operation_id: newOperationId(),
     };
-    if (["IN", "RETURN"].includes(state.activeOperation)) {
-        const locationId = byId("operation-location").value;
-        if (locationId) body.to_location_id = locationId;
-    }
     if (state.activeOperation === "RETURN") {
         const reason = byId("retrieve-reason").value.trim();
         if (!reason) {
@@ -1964,7 +1743,6 @@ async function confirmOperation() {
         const result = await api("/api/simple-operations", {
             method: "POST",
             body,
-            retryTransient: true,
         });
         const resultBox = byId("operation-result");
         const placementWarning = result.placement && result.placement.stored === false;
@@ -1972,15 +1750,12 @@ async function confirmOperation() {
         const placementDetail = result.placement?.stored
             ? ` طريقة التوزيع ${strategyLabels[result.placement.strategy] || result.placement.strategy}`
             : "";
-        const nextScanHint = window.wmsLanguage === "en"
-            ? " Press Start camera to scan the next box."
-            : " اضغط تشغيل الكاميرا لمسح الصندوق التالي.";
-        resultBox.textContent = `${result.message}${placementDetail}${nextScanHint}`;
+        resultBox.textContent = `${result.message}${placementDetail} ويمكنك مسح الصندوق التالي الآن`;
         resultBox.classList.remove("hidden");
         button.textContent = "تم";
         toast(result.message, placementWarning ? "error" : "success");
-        await loadAll({ force: true });
-        resetOperation({ keepResult: true });
+        await loadAll();
+        state.scanned = null;
         byId("scan-input").focus();
     } catch (error) {
         showOperationError(error.message);
@@ -2037,7 +1812,7 @@ async function saveProduct(event) {
         resultBox.classList.remove("hidden");
         const savedSku = response.product.sku;
         clearProductEdit();
-        await loadAll({ force: true });
+        await loadAll();
         byId("qr-batch-product").value = savedSku;
         updateQrSummary();
     } catch (error) {
@@ -2106,7 +1881,7 @@ async function generateQrBatch(event) {
         resultBox.textContent = `تم انشاء وتحميل ${number(count)} ملصق QR مختلف`;
         resultBox.classList.remove("hidden");
         toast("تم تحميل دفعة ملصقات QR", "success");
-        await loadAll({ force: true });
+        await loadAll();
     } catch (error) {
         resultBox.className = "result-box error";
         resultBox.textContent = error.message;
@@ -2148,7 +1923,7 @@ async function saveLocation(event) {
         resultBox.textContent = "تم حفظ المكان";
         resultBox.classList.remove("hidden");
         clearLocationEdit();
-        await loadAll({ force: true });
+        await loadAll();
         toast("تم حفظ مكان التخزين", "success");
     } catch (error) {
         resultBox.className = "result-box error";
@@ -2160,17 +1935,11 @@ async function saveLocation(event) {
     }
 }
 
-async function loadSettingsPage({ force = false } = {}) {
+async function loadSettingsPage() {
     const resultBox = byId("settings-result");
-    if (!force && state.settings) {
-        renderSettings(state.settings);
-        resultBox.classList.add("hidden");
-        return;
-    }
     try {
-        const loaded = await loadAll({ force: true });
-        if (!loaded) return;
-        renderSettings(state.settings);
+        const settings = await api("/api/settings");
+        renderSettings(settings);
         resultBox.classList.add("hidden");
     } catch (error) {
         resultBox.className = "result-box error";
@@ -2237,7 +2006,7 @@ async function saveSettings(event) {
             );
         resultBox.classList.remove("hidden");
         toast("تم حفظ اعدادات المخزن", "success");
-        await loadAll({ force: true });
+        await loadAll();
     } catch (error) {
         resultBox.className = "result-box error";
         const locations = error.payload?.details?.locations || [];
@@ -2252,141 +2021,45 @@ async function saveSettings(event) {
     }
 }
 
-function updateScannerButtons() {
-    const startButton = byId("start-scanner");
-    const stopButton = byId("stop-scanner");
-    if (!startButton || !stopButton) return;
-    const awaitingConfirmation = (
-        ["IN", "RETURN"].includes(state.activeOperation)
-        && Boolean(state.scanned)
-    );
-    startButton.disabled = (
-        Boolean(state.scanner)
-        || state.scannerStarting
-        || state.scannerBusy
-        || awaitingConfirmation
-    );
-    stopButton.disabled = !state.scanner && !state.scannerStarting;
-}
-
-function forceStopReaderMedia() {
-    const reader = byId("reader");
-    if (!reader) return;
-    reader.querySelectorAll("video").forEach((video) => {
-        try {
-            video.pause();
-        } catch {
-            // Ignore browser-specific pause errors.
-        }
-        const stream = video.srcObject;
-        if (stream && typeof stream.getTracks === "function") {
-            stream.getTracks().forEach((track) => {
-                try {
-                    track.stop();
-                } catch {
-                    // The track may already be stopped.
-                }
-            });
-        }
-        try {
-            video.srcObject = null;
-            video.removeAttribute("src");
-        } catch {
-            // The element is about to be removed anyway.
-        }
-    });
-}
-
-async function closeScannerInstance(scanner) {
-    forceStopReaderMedia();
-    if (!scanner) return;
+async function stopScanner() {
+    if (!state.scanner) return;
     try {
-        scanner.pause?.(true);
+        await state.scanner.clear();
     } catch {
-        // It may already be stopped or still starting.
+        // The camera may already be closed by the browser.
     }
-    try {
-        await scanner.stop();
-    } catch {
-        // stop() throws when the camera was already closed; tracks are already stopped above.
-    }
-    try {
-        await Promise.resolve(scanner.clear());
-    } catch {
-        // The reader will be cleared below.
-    }
-    forceStopReaderMedia();
-}
-
-async function stopScanner({ preserveOperationId = false } = {}) {
-    if (state.scanReleaseTimer) {
-        window.clearInterval(state.scanReleaseTimer);
-        state.scanReleaseTimer = null;
-    }
-    state.activeVisibleScan = "";
-    state.lastScanSeenAt = 0;
-    if (!preserveOperationId) state.scanCycleOperationId = "";
-
-    state.scannerSession += 1;
-    const scanner = state.scanner;
     state.scanner = null;
-    state.scannerStarting = false;
-    forceStopReaderMedia();
-    updateScannerButtons();
-    await closeScannerInstance(scanner);
     byId("reader").replaceChildren();
-    updateScannerButtons();
 }
 
 async function onScanSuccess(decodedText) {
     const normalized = String(decodedText || "").trim();
-    if (!normalized || !state.scanner) return;
-
-    // This lock is set synchronously before the first await. Any additional
-    // camera frame received while the same scan is being resolved is ignored.
-    if (state.scannerBusy || (state.activeOperation === "RETURN" && state.scanned)) {
+    const now = Date.now();
+    if (
+        state.scannerBusy
+        || (state.activeOperation === "RETURN" && state.scanned)
+        || (
+            normalized === state.lastScanValue
+            && now - state.lastScanAt < 7000
+        )
+    ) {
         return;
     }
     state.scannerBusy = true;
-    state.activeVisibleScan = normalized;
-    state.scanCycleOperationId = newOperationId();
-    state.scannerSession += 1;
-    const scanner = state.scanner;
-    state.scanner = null;
-    state.scannerStarting = false;
-
-    // Shut the physical stream down synchronously before the first network
-    // request. Any callback already queued after this point sees scanner=null
-    // or scannerBusy=true and cannot submit a second operation.
+    state.lastScanValue = normalized;
+    state.lastScanAt = now;
     try {
-        scanner.pause?.(true);
-    } catch {
-        // pause is best-effort; stopping the media tracks below is definitive.
-    }
-    forceStopReaderMedia();
-    updateScannerButtons();
-
-    try {
-        await closeScannerInstance(scanner);
-        byId("reader").replaceChildren();
-        await resolveScanValue(
-            normalized,
-            { autoCommit: true, source: "CAMERA" },
-        );
+        await resolveScanValue(normalized);
     } finally {
-        state.scannerBusy = false;
-        updateScannerButtons();
+        window.setTimeout(() => {
+            state.scannerBusy = false;
+        }, 1000);
     }
 }
 
 async function startScanner() {
-    if (
-        state.scanner
-        || state.scannerStarting
-        || state.scannerBusy
-        || (["IN", "RETURN"].includes(state.activeOperation) && state.scanned)
-    ) return;
-    if (typeof Html5Qrcode === "undefined") {
+    if (state.scanner) return;
+    if (typeof Html5QrcodeScanner === "undefined") {
         showOperationError("الكاميرا غير متاحة استخدم قارئ USB او اكتب كود الصندوق");
         return;
     }
@@ -2394,58 +2067,20 @@ async function startScanner() {
         showOperationError("تشغيل الكاميرا على جهاز اخر يحتاج رابط HTTPS");
         return;
     }
-
-    // A new button press starts a completely new physical scan cycle.
-    state.activeVisibleScan = "";
-    state.scanCycleOperationId = "";
-    const session = ++state.scannerSession;
-    state.scannerStarting = true;
-    byId("reader").replaceChildren();
-    const scanner = new Html5Qrcode(
+    state.scanner = new Html5QrcodeScanner(
         "reader",
         {
-            formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
-            verbose: false,
+            fps: 10,
+            qrbox: { width: 240, height: 240 },
+            rememberLastUsedCamera: true,
+            supportedScanTypes: [
+                Html5QrcodeScanType.SCAN_TYPE_CAMERA,
+                Html5QrcodeScanType.SCAN_TYPE_FILE,
+            ],
         },
+        false,
     );
-    state.scanner = scanner;
-    updateScannerButtons();
-    try {
-        await scanner.start(
-            { facingMode: "environment" },
-            {
-                fps: 20,
-                qrbox: (width, height) => {
-                    const size = Math.max(180, Math.floor(Math.min(width, height) * 0.72));
-                    return { width: size, height: size };
-                },
-                aspectRatio: 1.333334,
-            },
-            onScanSuccess,
-            () => {},
-        );
-        if (session !== state.scannerSession || state.scanner !== scanner) {
-            await closeScannerInstance(scanner);
-            return;
-        }
-    } catch (error) {
-        if (state.scanner === scanner) state.scanner = null;
-        forceStopReaderMedia();
-        try {
-            await Promise.resolve(scanner.clear());
-        } catch {
-            // Ignore cleanup errors after a failed camera start.
-        }
-        byId("reader").replaceChildren();
-        showOperationError(
-            error?.message?.includes("Permission")
-                ? "اسمح للموقع باستخدام الكاميرا ثم حاول مرة اخرى"
-                : "تعذر تشغيل الكاميرا استخدم قارئ USB او اكتب كود الصندوق",
-        );
-    } finally {
-        if (session === state.scannerSession) state.scannerStarting = false;
-        updateScannerButtons();
-    }
+    state.scanner.render(onScanSuccess, () => {});
 }
 
 function registerEvents() {
@@ -2494,10 +2129,8 @@ function registerEvents() {
     document.querySelectorAll('input[name="layout_type"]').forEach((input) => {
         input.addEventListener("change", updateLocationFieldVisibility);
     });
-    byId("reload-settings").addEventListener("click", () => {
-        void loadSettingsPage({ force: true });
-    });
-    byId("refresh-all").addEventListener("click", () => void refreshAllFromButton());
+    byId("reload-settings").addEventListener("click", loadSettingsPage);
+    byId("refresh-all").addEventListener("click", loadAll);
     byId("login-form").addEventListener("submit", submitLogin);
     byId("logout-button").addEventListener("click", logout);
     byId("user-form").addEventListener("submit", createUser);
@@ -2507,31 +2140,7 @@ window.addEventListener("wms:language-changed", renderLanguageSensitiveState);
 
 document.addEventListener("DOMContentLoaded", async () => {
     registerEvents();
-    updateScannerButtons();
     updateProductPricePreview();
     await initializeAuth();
-    window.setInterval(() => {
-        if (document.visibilityState === "visible") {
-            void loadAll({ force: true });
-        }
-    }, REFRESH_POLICY.backgroundIntervalMs);
-
-    document.addEventListener("visibilitychange", () => {
-        if (
-            document.visibilityState === "visible"
-            && Date.now() - state.lastRefreshAt >= REFRESH_POLICY.resumeAfterMs
-        ) {
-            void loadAll({ force: true });
-        }
-    });
-
-    window.addEventListener("storage", (event) => {
-        if (
-            event.key === DATA_CHANGED_STORAGE_KEY
-            && document.visibilityState === "visible"
-            && state.appStarted
-        ) {
-            void loadAll({ force: true });
-        }
-    });
+    window.setInterval(loadAll, 10000);
 });

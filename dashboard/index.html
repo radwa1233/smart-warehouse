@@ -208,7 +208,7 @@
                     <div class="analytics-card">
                         <span>استخدام اماكن التخزين</span>
                         <strong id="analytics-space">0%</strong>
-                        <small id="analytics-space-detail">0 صندوق مخزن من سعة 0 صندوق</small>
+                        <small id="analytics-space-detail">0 قطعة مخزنة من سعة 0 قطعة</small>
                         <div class="mini-meter"><span id="analytics-space-meter" style="width: 0%"></span></div>
                     </div>
                     <div class="analytics-card">
@@ -385,13 +385,6 @@
                             <div><dt>الحالة الحالية</dt><dd id="scan-status">—</dd></div>
                             <div><dt>المكان الحالي</dt><dd id="scan-location">—</dd></div>
                         </dl>
-                        <label id="operation-location-field" class="field operation-location-field hidden">
-                            <span>مكان التخزين بعد العملية</span>
-                            <select id="operation-location">
-                                <option value="">اختيار تلقائي حسب إعدادات المخزن</option>
-                            </select>
-                            <small id="operation-location-help" class="field-help">كل صندوق يشغل مكانا واحدا مهما كان عدد القطع داخله.</small>
-                        </label>
                         <label id="retrieve-reason-field" class="field hidden">
                             <span>ما سبب المرتجع؟</span>
                             <input id="retrieve-reason" type="text" maxlength="160" placeholder="مثال مرتجع عميل او رفض الاستلام">
@@ -684,7 +677,7 @@
                         <div id="location-levels" class="location-levels"></div>
                         <div class="location-builder-footer">
                             <label class="field">
-                                <span>سعة كل مكان جديد بالصناديق</span>
+                                <span>سعة كل مكان جديد بالقطع</span>
                                 <input id="default-location-capacity" required type="number" min="1" step="1" value="100">
                                 <small>يمكن تعديل سعة اي مكان بعد انشائه</small>
                             </label>
@@ -758,7 +751,7 @@
                         <input id="location-rack" type="text" placeholder="01">
                     </label>
                     <label class="field location-structure-field" data-location-field="level">
-                        <span>الدور أو الجزء داخل الرف</span>
+                        <span>المستوى</span>
                         <input id="location-level" type="text" placeholder="01">
                     </label>
                     <label class="field location-structure-field" data-location-field="bin">
@@ -766,9 +759,9 @@
                         <input id="location-bin" type="text" placeholder="01">
                     </label>
                     <label class="field">
-                        <span>اقصى عدد صناديق يشيله المكان</span>
+                        <span>اقصى عدد قطع يشيله المكان</span>
                         <input id="location-capacity" required type="number" min="1" step="1" value="100">
-                        <small>مثال 100 يعني ان المكان كله يشيل 100 صندوق</small>
+                        <small>مثال 100 يعني ان المكان كله يشيل 100 قطعة</small>
                     </label>
                     <label class="field">
                         <span>ترتيب قرب المكان من البوابة</span>

@@ -341,7 +341,7 @@ class WarehouseServiceTests(unittest.TestCase):
         self.assertEqual(unit["quantity"], 10)
         self.assertEqual(product["on_hand"], 10)
         self.assertEqual(product["available"], 0)
-        self.assertEqual(self.repository.get_location("RECEIVING-01")["current_units"], 1)
+        self.assertEqual(self.repository.get_location("RECEIVING-01")["current_units"], 10)
 
     def test_box_prices_are_snapshotted_and_history_is_financially_correct(self) -> None:
         self.service.save_product(
@@ -410,7 +410,7 @@ class WarehouseServiceTests(unittest.TestCase):
         self.assertEqual(product["on_hand"], 10)
         self.assertEqual(product["available"], 10)
         self.assertEqual(self.repository.get_location("RECEIVING-01")["current_units"], 0)
-        self.assertEqual(self.repository.get_location("LOC-A01-R01-L01-B01")["current_units"], 1)
+        self.assertEqual(self.repository.get_location("LOC-A01-R01-L01-B01")["current_units"], 10)
 
     def test_internal_move_does_not_change_totals(self) -> None:
         self.receive()
@@ -636,7 +636,7 @@ class WarehouseServiceTests(unittest.TestCase):
             )
         self.assertEqual(context.exception.code, "TRACKING_CHANGE_WITH_STOCK")
 
-    def test_capacity_is_enforced_by_box_not_piece_quantity(self) -> None:
+    def test_capacity_is_enforced(self) -> None:
         self.service.save_location(
             {
                 "location_id": "LOC-TINY",
@@ -651,23 +651,11 @@ class WarehouseServiceTests(unittest.TestCase):
                 "abc_classes": "A,B,C",
             }
         )
-        # A twelve-piece container occupies one physical box place.
-        self.receive(unit_id="BOX-TINY-1", quantity=12)
-        self.putaway(unit_id="BOX-TINY-1", quantity=12, destination="LOC-TINY")
-        self.assertEqual(self.repository.get_location("LOC-TINY")["current_units"], 1)
-
-        # A second container cannot enter the one-box location, even if its
-        # internal quantity is only two pieces.
-        self.receive(event_id="EVT-RECEIVE-TINY-2", unit_id="BOX-TINY-2", quantity=2)
+        self.receive(quantity=2)
         with self.assertRaises(DomainError) as context:
-            self.putaway(
-                event_id="EVT-PUTAWAY-TINY-2",
-                unit_id="BOX-TINY-2",
-                quantity=2,
-                destination="LOC-TINY",
-            )
+            self.putaway(quantity=2, destination="LOC-TINY")
         self.assertEqual(context.exception.code, "LOCATION_CAPACITY_EXCEEDED")
-        self.assertEqual(self.repository.get_location("LOC-TINY")["current_units"], 1)
+        self.assertEqual(self.repository.get_location("LOC-TINY")["current_units"], 0)
 
     def test_weight_capacity_is_enforced_when_enabled(self) -> None:
         self.service.save_product(
@@ -1173,77 +1161,6 @@ class WarehouseServiceTests(unittest.TestCase):
         self.assertEqual(shipped["movements"][0]["operation_type"], "OUT")
         self.assertEqual(retrieved["movements"][0]["operation_type"], "RETRIEVE")
 
-    def test_simple_in_can_use_the_location_selected_by_the_operator(self) -> None:
-        self.service.save_product(
-            {
-                "sku": "ITEM-MANUAL",
-                "name": "Manual location item",
-                "tracking_type": "CONTAINER",
-                "units_per_box": 12,
-            }
-        )
-        batch = self.service.generate_container_qr_batch("ITEM-MANUAL", 1)
-        box_id = batch["first_container_id"]
-
-        received = self.service.execute_simple_operation(
-            {
-                "operation_type": "IN",
-                "unit_id": box_id,
-                "operation_id": "MANUAL-LOCATION-IN",
-                "to_location_id": "LOC-B01-R01-L01-B01",
-            }
-        )
-
-        self.assertTrue(received["placement"]["stored"])
-        self.assertEqual(received["placement"]["strategy"], "MANUAL")
-        self.assertEqual(received["unit"]["location_id"], "LOC-B01-R01-L01-B01")
-        self.assertEqual(
-            self.repository.get_location("LOC-B01-R01-L01-B01")["current_units"],
-            1,
-        )
-        self.assertEqual(self.repository.get_location("RECEIVING-01")["current_units"], 0)
-
-    def test_simple_out_accepts_a_received_box_without_a_ready_for_exit_step(self) -> None:
-        self.receive(unit_id="BOX-DIRECT-OUT", quantity=12)
-        self.assertEqual(
-            self.repository.get_stock_unit("BOX-DIRECT-OUT")["status"],
-            "RECEIVED",
-        )
-
-        shipped = self.service.execute_simple_operation(
-            {
-                "operation_type": "OUT",
-                "unit_id": "BOX-DIRECT-OUT",
-                "operation_id": "DIRECT-OUT-FROM-RECEIVING",
-            }
-        )
-
-        self.assertEqual(shipped["unit"]["status"], "SHIPPED")
-        self.assertEqual(shipped["unit"]["quantity"], 0)
-        self.assertEqual(self.repository.get_location("RECEIVING-01")["current_units"], 0)
-
-    def test_legacy_piece_occupancy_is_rebuilt_as_physical_boxes(self) -> None:
-        self.receive(unit_id="BOX-MIGRATE-A", quantity=12)
-        self.putaway(unit_id="BOX-MIGRATE-A", quantity=12)
-        self.receive(
-            event_id="EVT-MIGRATE-B-IN",
-            unit_id="BOX-MIGRATE-B",
-            quantity=5,
-        )
-        self.repository.locations["LOC-A01-R01-L01-B01"]["current_units"] = 12
-        self.repository.locations["RECEIVING-01"]["current_units"] = 5
-        self.repository.config.pop("capacity_accounting_mode", None)
-
-        result = self.service.ensure_box_capacity_accounting()
-
-        self.assertTrue(result["migrated"])
-        self.assertEqual(
-            self.repository.get_location("LOC-A01-R01-L01-B01")["current_units"],
-            1,
-        )
-        self.assertEqual(self.repository.get_location("RECEIVING-01")["current_units"], 1)
-        self.assertEqual(self.repository.get_config()["capacity_accounting_mode"], "BOXES_V1")
-
     def test_fixed_slotting_places_box_in_product_location_without_changing_qr(self) -> None:
         fixed_location_id = "LOC-B01-R01-L01-B01"
         self.service.save_product(
@@ -1291,20 +1208,9 @@ class WarehouseServiceTests(unittest.TestCase):
                 "rack": "1",
                 "level": "1",
                 "bin": "1",
-                "capacity_units": 1,
+                "capacity_units": 5,
                 "travel_rank": 1,
             }
-        )
-        self.receive(
-            event_id="EVT-FIXED-PREFILL-IN",
-            unit_id="BOX-FIXED-PREFILL",
-            quantity=1,
-        )
-        self.putaway(
-            event_id="EVT-FIXED-PREFILL-PUTAWAY",
-            unit_id="BOX-FIXED-PREFILL",
-            quantity=1,
-            destination="LOC-FIXED-TINY",
         )
         self.service.save_product(
             {
@@ -1450,7 +1356,7 @@ class WarehouseServiceTests(unittest.TestCase):
         dashboard = self.service.dashboard()
         self.assertEqual(dashboard["stats"]["on_hand"], 10)
         self.assertEqual(dashboard["stats"]["available"], 10)
-        self.assertEqual(dashboard["zone_stats"]["A"], 1)
+        self.assertEqual(dashboard["zone_stats"]["A"], 10)
 
     def test_legacy_migration_is_non_destructive_and_builds_current_state(self) -> None:
         migration = build_migration(
