@@ -52,6 +52,27 @@ For a public HTTPS URL, deploy the Flask application to **Google Cloud Run**. Th
 
 Do not upload `serviceAccountKey.json`, `security.env`, `.env`, or the contents of `%LOCALAPPDATA%\SmartWarehouse\credentials` to GitHub. Cloud Run requires a billing account but supports low-traffic use within Google's available quotas; create a budget alert in Google Cloud before real use.
 
+## Publish on Vercel
+
+The included `vercel.json` and `api/index.py` deploy the dashboard and Flask API
+under the same HTTPS address, so the phone camera can write through the same
+signed-in session.
+
+1. Push the project to a private GitHub repository and import it into Vercel.
+2. Run `Prepare-Render-Firebase-Secret.ps1` locally and copy the encoded
+   Firebase credential.
+3. In Vercel Project Settings → Environment Variables, add
+   `FIREBASE_SERVICE_ACCOUNT_BASE64` with the copied value.
+4. Add `WMS_ENV=production`, `WMS_BACKEND=firebase`,
+   `WMS_QR_SECRET`, `WMS_API_KEY`, `WMS_SESSION_SECRET`,
+   `WMS_ADMIN_USERNAME`, and `WMS_ADMIN_PASSWORD`.
+5. Redeploy after changing environment variables. Open `/api/health` once and
+   verify that `backend` is `firebase` and `firebase_connected` is `true`.
+
+Do not put the Firebase JSON file in GitHub. If
+`FIREBASE_SERVICE_ACCOUNT_BASE64` is present, this version also selects the
+persistent backend automatically when `WMS_BACKEND` was omitted.
+
 ## Free demo hosting with Render
 
 For a no-card demo deployment, Render's **Free Web Service** can run this Docker-based project while Firebase remains the database. It is suitable for a demo, not continuous warehouse operations: Render spins an idle free service down after 15 minutes and the next request can take about one minute to wake it.

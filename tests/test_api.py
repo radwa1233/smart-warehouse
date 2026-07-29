@@ -255,14 +255,22 @@ class WarehouseApiTests(unittest.TestCase):
         self.assertIn("recent_movements", dashboard)
         self.assertIn("financials", dashboard["analytics"])
         self.assertIn("recent_inventory_history", dashboard)
+        bundled = self.client.get("/api/dashboard?include_records=1").get_json()
+        self.assertIn("records", bundled)
+        self.assertIn("products", bundled["records"])
+        self.assertIn("locations", bundled["records"])
+        self.assertIn("stock_units", bundled["records"])
+        self.assertIn("inventory_history", bundled["records"])
 
     def test_firebase_health_fails_when_the_repository_read_fails(self) -> None:
-        class FailingFirebaseRepository(InMemoryWarehouseRepository):
-            def get_config(self):
-                raise RuntimeError("sensitive credential detail must stay in logs")
-
         os.environ["WMS_BACKEND"] = "firebase"
-        failing_app = create_app(FailingFirebaseRepository())
+        failing_repository = InMemoryWarehouseRepository()
+        failing_app = create_app(failing_repository)
+
+        def fail_config_read():
+            raise RuntimeError("sensitive credential detail must stay in logs")
+
+        failing_repository.get_config = fail_config_read
         failing_app.testing = True
         with self.assertLogs("smart_warehouse", level="ERROR"):
             response = failing_app.test_client().get("/api/health")

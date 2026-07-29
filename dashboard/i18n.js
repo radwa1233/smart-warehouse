@@ -222,6 +222,10 @@
         [/^(\S+) ملصق صندوق مختلف × (\S+) قطعة = (\S+) قطعة اجمالا$/, "$1 unique box labels × $2 units = $3 total units"],
         [/^(\S+) منتج · (\S+) صندوق · (\S+) قطعة$/, "$1 products · $2 boxes · $3 units"],
         [/^(\S+) صندوق · (\S+) قطعة$/, "$1 boxes · $2 units"],
+        [/^(\S+) صندوق داخل المخزن · (\S+) قطعة اجمالا$/, "$1 boxes in warehouse · $2 total units"],
+        [/^(\S+) صندوق من اجمالي سعة الاماكن المسجلة (\S+) صندوق$/, "$1 boxes of $2 total location capacity"],
+        [/^(\S+) صندوق ÷ (\S+) صندوق = (\S+)%$/, "$1 boxes ÷ $2 boxes = $3%"],
+        [/^(\S+) من (\S+) صندوق$/, "$1 of $2 boxes"],
     ];
 
     const enToAr = Object.fromEntries(Object.entries(arToEn).map(([ar, en]) => [en, ar]));

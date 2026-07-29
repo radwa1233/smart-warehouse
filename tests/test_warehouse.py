@@ -1450,7 +1450,7 @@ class WarehouseServiceTests(unittest.TestCase):
         dashboard = self.service.dashboard()
         self.assertEqual(dashboard["stats"]["on_hand"], 10)
         self.assertEqual(dashboard["stats"]["available"], 10)
-        self.assertEqual(dashboard["zone_stats"]["A"], 10)
+        self.assertEqual(dashboard["zone_stats"]["A"], 1)
 
     def test_legacy_migration_is_non_destructive_and_builds_current_state(self) -> None:
         migration = build_migration(

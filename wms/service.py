@@ -1456,7 +1456,7 @@ class WarehouseService:
             status_code=404,
         )
 
-    def dashboard(self) -> dict:
+    def dashboard(self, *, include_records: bool = False) -> dict:
         config = self.repository.get_config()
         products = self.repository.list_products()
         units = self.repository.list_stock_units()
@@ -1783,7 +1783,7 @@ class WarehouseService:
             utilization=utilization,
         )
 
-        return {
+        result = {
             "settings": config,
             "stats": {
                 "product_count": len(products),
@@ -1857,3 +1857,15 @@ class WarehouseService:
             "pending_relocation_tasks": pending_tasks[:20],
             "generated_at": utc_now_iso(),
         }
+        if include_records:
+            # The dashboard already loaded these records to calculate its
+            # statistics. Returning the same in-memory values lets the browser
+            # hydrate every page with one request instead of reading the same
+            # Firestore collections several times per refresh.
+            result["records"] = {
+                "products": products,
+                "locations": locations,
+                "stock_units": units,
+                "inventory_history": inventory_history,
+            }
+        return result

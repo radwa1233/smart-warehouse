@@ -676,7 +676,12 @@ def create_app(repository=None) -> Flask:
 
     @app.get("/api/dashboard")
     def dashboard_data():
-        return jsonify(service.dashboard())
+        include_records = request.args.get("include_records", "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+        }
+        return jsonify(service.dashboard(include_records=include_records))
 
     @app.get("/api/reports/warehouse.pdf")
     def warehouse_pdf_report():

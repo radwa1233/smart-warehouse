@@ -1,5 +1,22 @@
 # Changelog
 
+## v29 - Lower database reads and reliable Vercel camera writes
+
+- Replaced the six-request dashboard refresh with one bundled snapshot that
+  reuses records already loaded for dashboard calculations.
+- Replaced one-minute polling with a 15-minute safety refresh, a five-minute
+  resume check, immediate refresh after successful writes, and instant
+  same-browser tab synchronization.
+- Camera scans now record Box In and Box Out immediately. The write is retried
+  once on a temporary Vercel/network failure using the same idempotent
+  operation ID, so a retry cannot create a second movement.
+- Camera-originated movements are stored with `source: CAMERA` for audit.
+- A deployment with Firebase credentials automatically selects the persistent
+  backend when `WMS_BACKEND` was accidentally omitted.
+- Added Vercel support for base64, raw JSON, or JSON-in-
+  `FIREBASE_SERVICE_ACCOUNT` credentials and expanded regression coverage for
+  bundled refreshes and camera auto-commit.
+
 ## v28 - Reliable Firebase warehouse builder
 
 - Saves the warehouse definition and all generated storage locations through

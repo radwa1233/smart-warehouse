@@ -37,6 +37,28 @@
 
 لا ترفعي serviceAccountKey.json أو security.env أو مجلد `%LOCALAPPDATA%\SmartWarehouse\credentials` إلى GitHub.
 
+النشر على Vercel
+----------------
+1) ارفعي المشروع على GitHub خاص ثم اربطيه بـVercel.
+2) شغّلي `Prepare-Render-Firebase-Secret.ps1` على جهازك وانسخي القيمة الناتجة.
+3) من Vercel افتحي Project Settings ثم Environment Variables وأضيفي
+   `FIREBASE_SERVICE_ACCOUNT_BASE64` والصقي القيمة.
+4) أضيفي:
+   `WMS_ENV=production`
+   `WMS_BACKEND=firebase`
+   `WMS_QR_SECRET`
+   `WMS_API_KEY`
+   `WMS_SESSION_SECRET`
+   `WMS_ADMIN_USERNAME`
+   `WMS_ADMIN_PASSWORD`
+5) اعملي Redeploy بعد حفظ المتغيرات.
+6) افتحي `/api/health` مرة واحدة. لازم يظهر `backend` بقيمة `firebase`
+   و`firebase_connected` بقيمة `true`.
+
+الكاميرا وواجهة النظام تعملان من نفس رابط HTTPS. في الدخول والخروج، قراءة
+الكاميرا تسجّل الحركة مباشرة. لو حصل عطل مؤقت في الشبكة يعيد النظام المحاولة
+مرة واحدة بنفس رقم العملية، لذلك لن تتكرر الحركة.
+
 استضافة مجانية للديمو (Render)
 ----------------------------
 يمكن استضافة المشروع مجانًا على Render مع بقاء البيانات في Firebase. هذا مناسب للديمو فقط: Render يوقف الخدمة المجانية بعد 15 دقيقة من عدم الاستخدام، وأول فتح بعدها قد يستغرق حوالي دقيقة.

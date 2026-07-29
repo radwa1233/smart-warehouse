@@ -973,7 +973,18 @@ class FirestoreWarehouseRepository:
 
 
 def create_repository_from_environment() -> WarehouseRepository:
-    backend = os.getenv("WMS_BACKEND", "memory").strip().lower()
+    configured_backend = os.getenv("WMS_BACKEND", "").strip().lower()
+    has_firebase_credentials = any(
+        os.getenv(name, "").strip()
+        for name in (
+            "FIREBASE_SERVICE_ACCOUNT_BASE64",
+            "FIREBASE_SERVICE_ACCOUNT_JSON",
+            "FIREBASE_SERVICE_ACCOUNT",
+        )
+    )
+    backend = configured_backend or (
+        "firebase" if has_firebase_credentials else "memory"
+    )
     if backend == "memory":
         return InMemoryWarehouseRepository()
     if backend != "firebase":
@@ -983,8 +994,9 @@ def create_repository_from_environment() -> WarehouseRepository:
     from firebase_admin import credentials, firestore
 
     if not firebase_admin._apps:
-        service_account_path = os.getenv("FIREBASE_SERVICE_ACCOUNT", "").strip()
+        service_account_value = os.getenv("FIREBASE_SERVICE_ACCOUNT", "").strip()
         service_account_base64 = os.getenv("FIREBASE_SERVICE_ACCOUNT_BASE64", "").strip()
+        service_account_json = os.getenv("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
         if service_account_base64:
             try:
                 service_account_json = base64.b64decode(service_account_base64, validate=True).decode("utf-8")
@@ -992,8 +1004,20 @@ def create_repository_from_environment() -> WarehouseRepository:
             except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as error:
                 raise RuntimeError("FIREBASE_SERVICE_ACCOUNT_BASE64 is not a valid Firebase service account.") from error
             firebase_admin.initialize_app(credentials.Certificate(service_account_data))
-        elif service_account_path:
-            firebase_admin.initialize_app(credentials.Certificate(service_account_path))
+        elif service_account_json:
+            try:
+                service_account_data = json.loads(service_account_json)
+            except json.JSONDecodeError as error:
+                raise RuntimeError("FIREBASE_SERVICE_ACCOUNT_JSON is not valid JSON.") from error
+            firebase_admin.initialize_app(credentials.Certificate(service_account_data))
+        elif service_account_value.startswith("{"):
+            try:
+                service_account_data = json.loads(service_account_value)
+            except json.JSONDecodeError as error:
+                raise RuntimeError("FIREBASE_SERVICE_ACCOUNT contains invalid JSON.") from error
+            firebase_admin.initialize_app(credentials.Certificate(service_account_data))
+        elif service_account_value:
+            firebase_admin.initialize_app(credentials.Certificate(service_account_value))
         else:
             firebase_admin.initialize_app(credentials.ApplicationDefault())
     return FirestoreWarehouseRepository(firestore.client(), firestore)

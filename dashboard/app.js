@@ -21,9 +21,18 @@ const state = {
     lastScanSeenAt: 0,
     scanReleaseTimer: null,
     scanCycleOperationId: "",
+    scanSource: "",
     refreshInFlight: false,
+    lastRefreshAt: 0,
     relocationUnitId: "",
 };
+
+const REFRESH_POLICY = {
+    minimumAgeMs: 2 * 60 * 1000,
+    resumeAfterMs: 5 * 60 * 1000,
+    backgroundIntervalMs: 15 * 60 * 1000,
+};
+const DATA_CHANGED_STORAGE_KEY = "wms-data-changed-at";
 
 const operations = {
     IN: {
@@ -178,40 +187,78 @@ function toast(message, type = "success") {
     window.setTimeout(() => item.remove(), 4000);
 }
 
+function wait(milliseconds) {
+    return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
+}
+
+function announceDataChanged() {
+    try {
+        window.localStorage.setItem(DATA_CHANGED_STORAGE_KEY, String(Date.now()));
+    } catch {
+        // Private browsing or a locked-down browser may disable localStorage.
+    }
+}
+
 async function api(path, options = {}) {
-    const headers = new Headers(options.headers || {});
+    const { retryTransient = false, ...requestOptions } = options;
+    const headers = new Headers(requestOptions.headers || {});
     headers.set("Accept", "application/json");
-    let body = options.body;
+    let body = requestOptions.body;
     if (body && typeof body !== "string") {
         headers.set("Content-Type", "application/json");
         body = JSON.stringify(body);
     }
 
-    // Dashboard refreshes must always request current Firebase data instead of
-    // reusing a cached browser/proxy response.
-    const method = String(options.method || "GET").toUpperCase();
+    const method = String(requestOptions.method || "GET").toUpperCase();
     let requestPath = path;
-    const fetchOptions = { ...options, headers, body };
+    const fetchOptions = { ...requestOptions, headers, body };
     if (method === "GET") {
         const separator = requestPath.includes("?") ? "&" : "?";
         requestPath = `${requestPath}${separator}_refresh=${Date.now()}`;
         fetchOptions.cache = "no-store";
     }
 
-    const response = await fetch(requestPath, fetchOptions);
-    let payload;
-    try {
-        payload = await response.json();
-    } catch {
-        payload = {};
-    }
-    if (!response.ok) {
+    const attempts = retryTransient ? 2 : 1;
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+        let response;
+        try {
+            response = await fetch(requestPath, fetchOptions);
+        } catch (networkError) {
+            if (attempt + 1 < attempts) {
+                await wait(650);
+                continue;
+            }
+            throw networkError;
+        }
+        let payload;
+        try {
+            payload = await response.json();
+        } catch {
+            payload = {};
+        }
+        if (response.ok) {
+            const cleanPath = path.split("?", 1)[0];
+            if (
+                !["GET", "HEAD"].includes(method)
+                && !["/api/login", "/api/logout"].includes(cleanPath)
+            ) {
+                announceDataChanged();
+            }
+            return payload;
+        }
+        if (
+            attempt + 1 < attempts
+            && [429, 502, 503, 504].includes(response.status)
+        ) {
+            await wait(650);
+            continue;
+        }
         const error = new Error(friendlyError(payload, response.status));
         error.payload = payload;
         error.status = response.status;
         throw error;
     }
-    return payload;
+    throw new Error("تعذر الاتصال بالسيرفر حاول مرة اخرى");
 }
 
 function badge(label, style = "neutral") {
@@ -1237,7 +1284,7 @@ async function submitRelocation(event) {
         resultBox.textContent = `${result.message} الكمية لم تتغير.`;
         resultBox.classList.remove("hidden");
         toast("تم نقل الصندوق", "success");
-        await loadAll();
+        await loadAll({ force: true });
         state.relocationUnitId = "";
         byId("relocation-box-input").value = "";
         byId("relocation-current-location").value = "";
@@ -1366,23 +1413,28 @@ function updateQrProducts() {
     updateQrSummary();
 }
 
-async function loadAll() {
+async function loadAll({ force = false } = {}) {
     if (state.refreshInFlight || !state.appStarted) return false;
+    if (
+        !force
+        && state.dashboard
+        && Date.now() - state.lastRefreshAt < REFRESH_POLICY.minimumAgeMs
+    ) {
+        return true;
+    }
     state.refreshInFlight = true;
     let loaded = false;
     try {
-        const [, dashboard, products, locations, stockUnits, history] = await Promise.all([
-            api("/api/health"),
-            api("/api/dashboard"),
-            api("/api/products"),
-            api("/api/locations"),
-            api("/api/stock-units"),
-            api("/api/inventory-history?limit=500"),
-        ]);
-        state.products = products.products || [];
-        state.locations = locations.locations || [];
-        state.stockUnits = stockUnits.stock_units || [];
-        state.inventoryHistory = history.inventory_history || [];
+        const dashboard = await api("/api/dashboard?include_records=1");
+        const records = dashboard.records || {};
+        state.products = records.products || [];
+        state.locations = records.locations || [];
+        state.stockUnits = records.stock_units || [];
+        state.inventoryHistory = (
+            records.inventory_history
+            || dashboard.recent_inventory_history
+            || []
+        );
         renderDashboard(dashboard);
         updateInventoryLocationOptions();
         updateRelocationLocationOptions();
@@ -1391,6 +1443,7 @@ async function loadAll() {
         renderInventory();
         updateQrProducts();
         updateFixedLocationOptions();
+        state.lastRefreshAt = Date.now();
         loaded = true;
     } catch (error) {
         if (error.payload?.error === "UNAUTHENTICATED") {
@@ -1415,7 +1468,7 @@ async function refreshAllFromButton() {
     button.disabled = true;
     button.textContent = "جار التحديث...";
     try {
-        const loaded = await loadAll();
+        const loaded = await loadAll({ force: true });
         if (loaded) toast("تم تحديث بيانات المخزن", "success");
     } finally {
         button.disabled = false;
@@ -1485,7 +1538,7 @@ async function showApplication(user, { authRequired = true } = {}) {
     applyUserPermissions();
     selectOperation("IN", { open: false });
     showView("dashboard");
-    await loadAll();
+    await loadAll({ force: true });
 }
 
 async function initializeAuth() {
@@ -1736,6 +1789,7 @@ function validateScannedBox(entity) {
 
 function resetOperation({ keepResult = false } = {}) {
     state.scanned = null;
+    state.scanSource = "";
     byId("scan-input").value = "";
     byId("retrieve-reason").value = "";
     byId("operation-placeholder").classList.remove("hidden");
@@ -1833,7 +1887,10 @@ function applyScannedBox(result) {
     return true;
 }
 
-async function resolveScanValue(value) {
+async function resolveScanValue(
+    value,
+    { autoCommit = false, source = "MANUAL_SCANNER" } = {},
+) {
     const normalized = String(value || "").trim();
     if (!normalized) {
         showOperationError("امسح QR او اكتب كود الصندوق اولا");
@@ -1843,9 +1900,17 @@ async function resolveScanValue(value) {
         const result = await api("/api/scan/resolve", {
             method: "POST",
             body: { qr_code: normalized },
+            retryTransient: true,
         });
         const accepted = applyScannedBox(result);
-        if (accepted && state.activeOperation === "OUT") {
+        if (accepted) state.scanSource = source;
+        if (
+            accepted
+            && (
+                state.activeOperation === "OUT"
+                || (autoCommit && state.activeOperation === "IN")
+            )
+        ) {
             await confirmOperation();
         }
         return accepted;
@@ -1857,7 +1922,10 @@ async function resolveScanValue(value) {
 
 async function submitScan(event) {
     event.preventDefault();
-    const resolved = await resolveScanValue(byId("scan-input").value);
+    const resolved = await resolveScanValue(
+        byId("scan-input").value,
+        { source: "MANUAL_SCANNER" },
+    );
     if (resolved) byId("scan-input").value = "";
 }
 
@@ -1876,6 +1944,7 @@ async function confirmOperation() {
         operation_type: state.activeOperation,
         unit_id: state.scanned.entity_id,
         operation_id: state.scanCycleOperationId || newOperationId(),
+        source: state.scanSource || "DASHBOARD",
     };
     if (["IN", "RETURN"].includes(state.activeOperation)) {
         const locationId = byId("operation-location").value;
@@ -1895,6 +1964,7 @@ async function confirmOperation() {
         const result = await api("/api/simple-operations", {
             method: "POST",
             body,
+            retryTransient: true,
         });
         const resultBox = byId("operation-result");
         const placementWarning = result.placement && result.placement.stored === false;
@@ -1909,7 +1979,7 @@ async function confirmOperation() {
         resultBox.classList.remove("hidden");
         button.textContent = "تم";
         toast(result.message, placementWarning ? "error" : "success");
-        await loadAll();
+        await loadAll({ force: true });
         resetOperation({ keepResult: true });
         byId("scan-input").focus();
     } catch (error) {
@@ -1967,7 +2037,7 @@ async function saveProduct(event) {
         resultBox.classList.remove("hidden");
         const savedSku = response.product.sku;
         clearProductEdit();
-        await loadAll();
+        await loadAll({ force: true });
         byId("qr-batch-product").value = savedSku;
         updateQrSummary();
     } catch (error) {
@@ -2036,7 +2106,7 @@ async function generateQrBatch(event) {
         resultBox.textContent = `تم انشاء وتحميل ${number(count)} ملصق QR مختلف`;
         resultBox.classList.remove("hidden");
         toast("تم تحميل دفعة ملصقات QR", "success");
-        await loadAll();
+        await loadAll({ force: true });
     } catch (error) {
         resultBox.className = "result-box error";
         resultBox.textContent = error.message;
@@ -2078,7 +2148,7 @@ async function saveLocation(event) {
         resultBox.textContent = "تم حفظ المكان";
         resultBox.classList.remove("hidden");
         clearLocationEdit();
-        await loadAll();
+        await loadAll({ force: true });
         toast("تم حفظ مكان التخزين", "success");
     } catch (error) {
         resultBox.className = "result-box error";
@@ -2090,11 +2160,17 @@ async function saveLocation(event) {
     }
 }
 
-async function loadSettingsPage() {
+async function loadSettingsPage({ force = false } = {}) {
     const resultBox = byId("settings-result");
+    if (!force && state.settings) {
+        renderSettings(state.settings);
+        resultBox.classList.add("hidden");
+        return;
+    }
     try {
-        const settings = await api("/api/settings");
-        renderSettings(settings);
+        const loaded = await loadAll({ force: true });
+        if (!loaded) return;
+        renderSettings(state.settings);
         resultBox.classList.add("hidden");
     } catch (error) {
         resultBox.className = "result-box error";
@@ -2161,7 +2237,7 @@ async function saveSettings(event) {
             );
         resultBox.classList.remove("hidden");
         toast("تم حفظ اعدادات المخزن", "success");
-        await loadAll();
+        await loadAll({ force: true });
     } catch (error) {
         resultBox.className = "result-box error";
         const locations = error.payload?.details?.locations || [];
@@ -2293,7 +2369,10 @@ async function onScanSuccess(decodedText) {
     try {
         await closeScannerInstance(scanner);
         byId("reader").replaceChildren();
-        await resolveScanValue(normalized);
+        await resolveScanValue(
+            normalized,
+            { autoCommit: true, source: "CAMERA" },
+        );
     } finally {
         state.scannerBusy = false;
         updateScannerButtons();
@@ -2415,7 +2494,9 @@ function registerEvents() {
     document.querySelectorAll('input[name="layout_type"]').forEach((input) => {
         input.addEventListener("change", updateLocationFieldVisibility);
     });
-    byId("reload-settings").addEventListener("click", loadSettingsPage);
+    byId("reload-settings").addEventListener("click", () => {
+        void loadSettingsPage({ force: true });
+    });
     byId("refresh-all").addEventListener("click", () => void refreshAllFromButton());
     byId("login-form").addEventListener("submit", submitLogin);
     byId("logout-button").addEventListener("click", logout);
@@ -2429,16 +2510,28 @@ document.addEventListener("DOMContentLoaded", async () => {
     updateScannerButtons();
     updateProductPricePreview();
     await initializeAuth();
-    const AUTO_REFRESH_INTERVAL_MS = 60000;
     window.setInterval(() => {
         if (document.visibilityState === "visible") {
-            void loadAll();
+            void loadAll({ force: true });
         }
-    }, AUTO_REFRESH_INTERVAL_MS);
+    }, REFRESH_POLICY.backgroundIntervalMs);
 
     document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible") {
-            void loadAll();
+        if (
+            document.visibilityState === "visible"
+            && Date.now() - state.lastRefreshAt >= REFRESH_POLICY.resumeAfterMs
+        ) {
+            void loadAll({ force: true });
+        }
+    });
+
+    window.addEventListener("storage", (event) => {
+        if (
+            event.key === DATA_CHANGED_STORAGE_KEY
+            && document.visibilityState === "visible"
+            && state.appStarted
+        ) {
+            void loadAll({ force: true });
         }
     });
 });
