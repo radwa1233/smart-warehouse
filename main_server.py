@@ -333,7 +333,10 @@ def create_app(repository=None) -> Flask:
         if not request.path.startswith("/api/"):
             return None
 
-        if request.path in {"/api/health", "/api/auth/status"}:
+        # Vercel rewrites the public root URL to its Python function path.
+        # This path serves the login/dashboard HTML; it is not a protected
+        # warehouse-data endpoint.
+        if request.path in {"/api/index", "/api/health", "/api/auth/status"}:
             return None
 
         expected = os.getenv("WMS_API_KEY", "").strip()
@@ -786,8 +789,7 @@ def create_app(repository=None) -> Flask:
             }
         )
 
-    @app.get("/")
-    def dashboard_page():
+    def dashboard_response():
         response = send_from_directory(BASE_DIR / "dashboard", "index.html")
         expected = os.getenv("WMS_API_KEY", "").strip()
         # This is a same-origin dashboard bootstrap cookie, not the equipment
@@ -806,6 +808,15 @@ def create_app(repository=None) -> Flask:
                 path="/",
             )
         return response
+
+    @app.get("/")
+    def dashboard_page():
+        return dashboard_response()
+
+    @app.get("/api/index")
+    def vercel_dashboard_entry():
+        """Serve the dashboard after Vercel rewrites `/` to `/api/index`."""
+        return dashboard_response()
 
     @app.get("/dashboard/<path:filename>")
     def dashboard_assets(filename: str):
