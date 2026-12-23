@@ -1,26 +1,24 @@
 # Smart Warehouse
 
-A scan-first warehouse management system for Firebase. The daily dashboard is intentionally limited to three clear operations:
+Warehouse management system that works with QR codes and Firebase. The dashboard has three main operations:
 
-- **Box In** — scan a newly generated box label; the product, fixed quantity, and storage location are handled automatically.
-- **Box Out** — scan an in-stock box; its full quantity is shipped.
-- **Retrieve Box** — scan a previously shipped box, record the return reason, then return it to stock.
+- **Box In**: scan a newly generated box label; the product, fixed quantity, and storage location are handled automatically.
+- **Box Out**: scan an in-stock box; its full quantity is shipped.
+- **Retrieve Box**: scan a previously shipped box, record the return reason, then return it to stock.
 
 The interface is in Arabic and works without robots. A USB QR scanner, the device camera, or a manually entered box ID can all use the same workflow. Industrial cameras, robots, or a WCS can be connected later through the API.
 
-## What is where
+## Folders
 
-| Where | What is in it |
-|---|---|
-| `Start-WMS.cmd` | Double-click it to set up and start the system on Windows |
-| `main_server.py` | The web server. `app.py` and `api/index.py` start the same server on Vercel |
-| `wms/` | The warehouse logic: boxes, locations, reports, sign-in, storage |
-| `dashboard/` | The web page people use |
-| `scripts/` | Windows helpers: Firebase setup and reset, publishing to Cloud Run and Render |
-| `tools/` | Small Python tools for the Firebase data |
-| `tests/` | The tests |
-| `examples/` | How a robot or scanner can connect |
-| `docs/` | The guide in Arabic (`README_FIRST_AR.txt`) and the list of changes |
+- `wms/`: warehouse logic (boxes, locations, reports, login, storage)
+- `dashboard/`: the web page
+- `scripts/`: Firebase setup and reset, and publishing to Cloud Run and Render
+- `tools/`: Python tools for the Firebase data
+- `examples/`: connecting a robot or scanner
+- `tests/`
+- `docs/`: Arabic guide
+
+`main_server.py` is the server. `app.py` and `api/index.py` start it on Vercel, and `Start-WMS.cmd` starts it on Windows.
 
 ## Core model
 
@@ -35,7 +33,7 @@ The interface is in Arabic and works without robots. A USB QR scanner, the devic
 
 ## Windows quick start with Firebase
 
-1. Extract the ZIP completely.
+1. Download the project.
 2. Double-click `Start-WMS.cmd`.
 3. On the first run only, select the Firebase service account JSON file.
 4. Wait for `Firebase is connected and the WMS is ready`.

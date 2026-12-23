@@ -13,4 +13,4 @@ $EncodedKey = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($Credenti
 Set-Clipboard -Value $EncodedKey
 Write-Host "Firebase secret copied to the clipboard." -ForegroundColor Green
 Write-Host "In Render, add it as FIREBASE_SERVICE_ACCOUNT_BASE64 and choose Secret." -ForegroundColor Yellow
-Write-Host "Do not paste it into GitHub, a text file, or this chat." -ForegroundColor Yellow
+Write-Host "Do not paste it into GitHub or a text file." -ForegroundColor Yellow
