@@ -27,12 +27,12 @@
 
 النشر على الإنترنت (Cloud Run)
 -----------------------------
-لو عايزة رابط HTTPS يعمل من أي جهاز، استخدمي `Deploy-CloudRun.ps1` الموجود مع المشروع. السكربت يقرأ الأسرار الموجودة محليًا فقط، ويحفظها في Google Secret Manager؛ لا يرفع ملف Firebase key ولا كلمات المرور مع المشروع.
+لو عايزة رابط HTTPS يعمل من أي جهاز، استخدمي `scripts/Deploy-CloudRun.ps1` الموجود مع المشروع. السكربت يقرأ الأسرار الموجودة محليًا فقط، ويحفظها في Google Secret Manager؛ لا يرفع ملف Firebase key ولا كلمات المرور مع المشروع.
 
 1) ثبّتي Google Cloud CLI وسجّلي دخول بحساب له Owner أو Editor على مشروع Firebase مع Billing مفعل.
 2) شغّلي `Start-WMS.cmd` محليًا مرة واحدة أولًا.
 3) من PowerShell شغّلي:
-   `./Deploy-CloudRun.ps1 -ProjectId YOUR_FIREBASE_PROJECT_ID`
+   `./scripts/Deploy-CloudRun.ps1 -ProjectId YOUR_FIREBASE_PROJECT_ID`
 4) في النهاية سيظهر رابط `https://...run.app`؛ افتحيه وسجّلي دخولك ببيانات `admin-login.txt` الموجودة على جهازك.
 
 لا ترفعي serviceAccountKey.json أو security.env أو مجلد `%LOCALAPPDATA%\SmartWarehouse\credentials` إلى GitHub.
@@ -42,7 +42,7 @@
 يمكن استضافة المشروع مجانًا على Render مع بقاء البيانات في Firebase. هذا مناسب للديمو فقط: Render يوقف الخدمة المجانية بعد 15 دقيقة من عدم الاستخدام، وأول فتح بعدها قد يستغرق حوالي دقيقة.
 
 1) أنشئي Repository خاص (Private) على GitHub ثم ارفعي المشروع. لا ترفعي ملفات Firebase JSON أو `.env` أو `security.env`.
-2) من جهازك شغّلي `Prepare-Render-Firebase-Secret.ps1`. المفتاح سيُنسخ للـClipboard فقط ولن يظهر في الشاشة.
+2) من جهازك شغّلي `scripts/Prepare-Render-Firebase-Secret.ps1`. المفتاح سيُنسخ للـClipboard فقط ولن يظهر في الشاشة.
 3) افتحي Render ثم اختاري New → Web Service، اربطي GitHub، اختاري Docker وFree.
 4) من Environment أضيفي كـSecret: `WMS_QR_SECRET` و`WMS_API_KEY` و`WMS_SESSION_SECRET` و`WMS_ADMIN_USERNAME` و`WMS_ADMIN_PASSWORD`. قيمهم موجودة داخل `security.env` المحلي.
 5) أضيفي `FIREBASE_SERVICE_ACCOUNT_BASE64` كـSecret والصقي القيمة المنسوخة في الخطوة 2. وأضيفي كقيم عادية: `WMS_ENV=production` و`WMS_BACKEND=firebase` و`WMS_COOKIE_SECURE=true` و`WMS_SYNC_ADMIN_PASSWORD=1`.
@@ -128,7 +128,7 @@ Warehouse Intelligence في Home تعرض:
 عمل Reset نظيف لبيانات Firebase
 --------------------------------
 1) أغلقي نافذة السيرفر.
-2) افتحي Reset-Firebase.cmd بدبل كليك.
+2) افتحي scripts/Reset-Firebase.cmd بدبل كليك.
 3) سيعرض عدد المنتجات والصناديق والحركات والمواقع قبل المسح.
 4) اكتبي RESET-WAREHOUSE-DATA فقط عندما تكوني متأكدة.
 5) سيأخذ Backup تلقائيًا داخل:
