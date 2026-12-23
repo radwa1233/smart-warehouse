@@ -8,6 +8,20 @@ A scan-first warehouse management system for Firebase. The daily dashboard is in
 
 The interface is in Arabic and works without robots. A USB QR scanner, the device camera, or a manually entered box ID can all use the same workflow. Industrial cameras, robots, or a WCS can be connected later through the API.
 
+## What is where
+
+| Where | What is in it |
+|---|---|
+| `Start-WMS.cmd` | Double-click it to set up and start the system on Windows |
+| `main_server.py` | The web server. `app.py` and `api/index.py` start the same server on Vercel |
+| `wms/` | The warehouse logic: boxes, locations, reports, sign-in, storage |
+| `dashboard/` | The web page people use |
+| `scripts/` | Windows helpers: Firebase setup and reset, publishing to Cloud Run and Render |
+| `tools/` | Small Python tools for the Firebase data |
+| `tests/` | The tests |
+| `examples/` | How a robot or scanner can connect |
+| `docs/` | The guide in Arabic (`README_FIRST_AR.txt`) and the list of changes |
+
 ## Core model
 
 - Every physical box has one unique signed QR and an automatically generated serial, such as `ITEM-104-SN000001`.
@@ -43,11 +57,11 @@ Keep the command window open while using the system. After the first setup, star
 
 ## Publish online with Cloud Run
 
-For a public HTTPS URL, deploy the Flask application to **Google Cloud Run**. The supplied `Deploy-CloudRun.ps1` script keeps all existing secrets out of the project and GitHub: it reads them from the protected local SmartWarehouse credentials folder and stores them in Google Secret Manager. The Cloud Run service accesses Firestore using its own service account, not the local Firebase JSON key.
+For a public HTTPS URL, deploy the Flask application to **Google Cloud Run**. The supplied `scripts/Deploy-CloudRun.ps1` script keeps all existing secrets out of the project and GitHub: it reads them from the protected local SmartWarehouse credentials folder and stores them in Google Secret Manager. The Cloud Run service accesses Firestore using its own service account, not the local Firebase JSON key.
 
 1. Install the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install) and sign in with an Owner/Editor account for the Firebase project with billing enabled.
 2. Run `Start-WMS.cmd` locally once, so the protected credentials folder exists.
-3. In PowerShell, run `./Deploy-CloudRun.ps1 -ProjectId YOUR_FIREBASE_PROJECT_ID`.
+3. In PowerShell, run `./scripts/Deploy-CloudRun.ps1 -ProjectId YOUR_FIREBASE_PROJECT_ID`.
 4. The script prints the public `https://...run.app` URL after deployment. Sign in using the existing `admin-login.txt` credentials.
 
 Do not upload `serviceAccountKey.json`, `security.env`, `.env`, or the contents of `%LOCALAPPDATA%\SmartWarehouse\credentials` to GitHub. Cloud Run requires a billing account but supports low-traffic use within Google's available quotas; create a budget alert in Google Cloud before real use.
@@ -57,7 +71,7 @@ Do not upload `serviceAccountKey.json`, `security.env`, `.env`, or the contents 
 For a no-card demo deployment, Render's **Free Web Service** can run this Docker-based project while Firebase remains the database. It is suitable for a demo, not continuous warehouse operations: Render spins an idle free service down after 15 minutes and the next request can take about one minute to wake it.
 
 1. Create a **private** GitHub repository and push this project. Never commit Firebase JSON files, `.env`, or `security.env`.
-2. Run `Prepare-Render-Firebase-Secret.ps1` locally. It copies the Firebase key in the required encoded form to your clipboard without printing it.
+2. Run `scripts/Prepare-Render-Firebase-Secret.ps1` locally. It copies the Firebase key in the required encoded form to your clipboard without printing it.
 3. In [Render](https://render.com), choose **New → Web Service**, connect the GitHub repository, select **Docker**, and select the **Free** instance type.
 4. In the service's Environment screen, add these as **Secret** environment variables: `WMS_QR_SECRET`, `WMS_API_KEY`, `WMS_SESSION_SECRET`, `WMS_ADMIN_USERNAME`, and `WMS_ADMIN_PASSWORD`. Copy their values from `%LOCALAPPDATA%\SmartWarehouse\credentials\security.env`.
 5. Add `FIREBASE_SERVICE_ACCOUNT_BASE64` as a **Secret** environment variable and paste the clipboard value from step 2. Add `WMS_ENV=production`, `WMS_BACKEND=firebase`, `WMS_COOKIE_SECURE=true`, and `WMS_SYNC_ADMIN_PASSWORD=1` as normal environment variables.
@@ -198,7 +212,7 @@ Historical documents keep their old shape until migrated. The supplied tool simp
 
 ## Reset warehouse data in Firebase
 
-Close the running server, then double-click `Reset-Firebase.cmd`. It first lists the
+Close the running server, then double-click `scripts/Reset-Firebase.cmd`. It first lists the
 documents that would be removed. The reset runs only after typing
 `RESET-WAREHOUSE-DATA`, creates a JSON backup under
 `%LOCALAPPDATA%\SmartWarehouse\backups`, and preserves all users and administrator
